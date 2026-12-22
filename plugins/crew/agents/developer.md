@@ -42,3 +42,5 @@ STATUS: DONE | BLOCKED | NEEDS_CONTEXT
 VERIFY: <the RESULT: line from your last crew-verify run>
 REPORT: .crew/work/<slug>/tasks/<task-id>.md
 ```
+
+`crew-verify` is on PATH while the plugin is enabled. If the command is not found, run `${CLAUDE_PLUGIN_ROOT}/bin/crew-verify` instead.

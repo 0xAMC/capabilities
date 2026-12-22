@@ -45,13 +45,15 @@ def gate(data):
     if data.get("stop_hook_active"):
         E.emit({"systemMessage": "crew: finished without a passing crew-verify on the latest changes (%s)." % sample})
         return True
+    verify = E.plugin_root() / "bin" / "crew-verify"
     E.emit({
         "decision": "block",
         "reason": (
             "crew verify gate: %d file(s) changed since the last passing check (%s). "
             "Run `crew-verify --fix` and fix any failures before you finish. "
+            "If that command is not found, run `%s --fix` instead. "
             "If a check cannot run here (toolchain or service missing), tell the user exactly which check did not run and why."
-        ) % (len(changed), sample),
+        ) % (len(changed), sample, verify),
     })
     return True
 

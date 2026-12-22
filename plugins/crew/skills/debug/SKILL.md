@@ -56,3 +56,5 @@ Reply in at most 12 lines:
 - **Prevention**: one suggestion, such as a lint rule, a type, or a test pattern.
 
 Detailed discipline is in `${CLAUDE_PLUGIN_ROOT}/references/tdd-and-debugging.md`.
+
+`crew-verify` is on PATH while the plugin is enabled. If the command is not found, run `${CLAUDE_PLUGIN_ROOT}/bin/crew-verify` instead.

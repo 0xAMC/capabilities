@@ -299,5 +299,18 @@ class DetectTest(unittest.TestCase):
         self.assertLessEqual(len(out), 40)
 
 
+class GitBinTest(unittest.TestCase):
+    def test_broken_git_on_path_is_skipped(self):
+        # regression: macOS /usr/bin/git is an xcrun stub that fails in sandboxes
+        with tempfile.TemporaryDirectory() as d:
+            fake = Path(d) / "git"
+            fake.write_text("#!/bin/sh\nexit 72\n")
+            fake.chmod(0o755)
+            code = "import sys; sys.path.insert(0, %r); import crewlib; print(crewlib.git_bin())" % str(PLUGIN / "lib")
+            out = subprocess.run([sys.executable, "-I", "-c", code], env={"PATH": d},
+                                 capture_output=True, text=True).stdout.strip()
+            self.assertNotEqual(out, str(fake))
+
+
 if __name__ == "__main__":
     unittest.main()

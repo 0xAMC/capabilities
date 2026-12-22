@@ -60,3 +60,5 @@ At most 10 lines, then:
 REPORT: .crew/work/<slug>/reviews/security.md
 VERDICT: APPROVE | APPROVE_WITH_CONDITIONS | CHANGES_REQUESTED | BLOCKED
 ```
+
+`crew-verify` is on PATH while the plugin is enabled. If the command is not found, run `${CLAUDE_PLUGIN_ROOT}/bin/crew-verify` instead.

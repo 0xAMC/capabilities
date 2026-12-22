@@ -38,3 +38,5 @@ At most 8 lines, then:
 ```
 REPORT: .crew/work/<slug>/delivery.md
 ```
+
+`crew-verify` is on PATH while the plugin is enabled. If the command is not found, run `${CLAUDE_PLUGIN_ROOT}/bin/crew-verify` instead.
