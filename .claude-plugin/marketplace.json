@@ -1,0 +1,12 @@
+{
+  "name": "capabilities",
+  "description": "Engineering workflow plugins for Claude Code",
+  "owner": { "name": "0xAMC" },
+  "plugins": [
+    {
+      "name": "crew",
+      "source": "./plugins/crew",
+      "description": "Production engineering pipeline: lanes, specialist agents, verify gate and guardrails."
+    }
+  ]
+}

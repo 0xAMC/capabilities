@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""crew-verify: run this repo's checks and print a short result.
+
+    crew-verify            fast checks: format (changed files), lint, typecheck, unit tests
+    crew-verify full       full build and test suite, plus security scanners
+    crew-verify security   security scanners only
+    --fix                 apply formatters to changed files first
+    --list                show what would run, run nothing
+    --out DIR             also write the summary to DIR (evidence for reviews)
+
+Full output goes to a log file; the summary shows failing lines only.
+A passing fast or full run clears the crew verify gate for the current tree.
+Exit codes: 0 pass, 1 fail, 2 usage error, 3 nothing to run.
+"""
+
+import argparse
+import datetime
+import os
+import shlex
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+import crewlib as E  # noqa: E402
+
+DEFAULT_TIMEOUT = {"fast": 1800, "full": 3600, "security": 1800}
+
+
+def format_steps(root, det, fix):
+    steps = []
+    changed = E.changed_files(root)
+    for f in det["format"]:
+        prefix = (f["dir"] + "/") if f.get("dir") else ""
+        files = [
+            c[len(prefix):] for c in changed
+            if c.startswith(prefix) and Path(c).suffix in f["exts"] and Path(c).name not in E.LOCKFILES
+        ]
+        if not files:
+            continue
+        base = f["fix"] if fix else f["check"]
+        for i in range(0, len(files), 200):
+            chunk = files[i:i + 200]
+            label = "format%s (%d file%s%s)" % (
+                ":" + f["dir"] if f.get("dir") else "",
+                len(chunk), "" if len(chunk) == 1 else "s", ", applied" if fix else "",
+            )
+            steps.append({"name": label, "cmd": base + " " + " ".join(shlex.quote(x) for x in chunk), "cwd": f.get("dir", "")})
+    return steps
+
+
+def run(cmd, cwd, timeout, log):
+    env = dict(os.environ, CI="1", NO_COLOR="1", FORCE_COLOR="0", CARGO_TERM_COLOR="never", CLICOLOR="0")
+    start = time.time()
+    with tempfile.TemporaryFile() as buf:
+        kwargs = {"start_new_session": True} if os.name == "posix" else {}
+        try:
+            p = subprocess.Popen(cmd, shell=True, cwd=str(cwd), env=env, stdout=buf,
+                                 stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **kwargs)
+        except OSError as e:
+            return 127, "could not start: %s" % e, 0.0
+        try:
+            rc = p.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                if os.name == "posix":
+                    os.killpg(p.pid, signal.SIGTERM)
+                else:
+                    p.terminate()
+                p.wait(timeout=10)
+            except Exception:
+                p.kill()
+            rc = 124
+        buf.seek(0)
+        out = buf.read().decode("utf-8", "replace")
+    if rc == 124:
+        out += "\n[crew-verify] timed out after %ss\n" % timeout
+    log.write(out)
+    log.flush()
+    return rc, out, time.time() - start
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="crew-verify", description=__doc__.split("\n")[0])
+    ap.add_argument("mode", nargs="?", default="fast", choices=["fast", "full", "security"])
+    ap.add_argument("--fix", action="store_true", help="apply formatters to changed files first")
+    ap.add_argument("--list", action="store_true", help="show the steps without running them")
+    ap.add_argument("--out", metavar="DIR", help="also write the summary to DIR")
+    args = ap.parse_args()
+
+    root = E.repo_root(os.getcwd())
+    if not root:
+        print("crew-verify: not inside a git repository")
+        return 2
+    config = E.load_config(root)
+    det = E.detect(root, config)
+
+    steps = []
+    if args.mode in ("fast", "full"):
+        steps += format_steps(root, det, args.fix)
+        steps += det["steps"][args.mode]
+    if args.mode in ("full", "security"):
+        steps += det["steps"]["security"]
+
+    langs = ", ".join("%s%s" % (p["lang"], "" if p["dir"] == "." else " (%s/)" % p["dir"]) for p in det["projects"]) or "unknown stack"
+    header = "crew-verify %s · %s · checks from %s" % (args.mode, langs, det["source"])
+    missing = [m["tool"] for m in det["missing"]] if args.mode in ("full", "security") else []
+
+    if args.list:
+        print(header)
+        for s in steps:
+            print("  %-28s %s%s" % (s["name"], s["cmd"], ("   (in %s/)" % s["cwd"]) if s.get("cwd") else ""))
+        if missing:
+            print("  not installed, skipped: %s" % ", ".join(missing))
+        if not steps:
+            print("  (nothing to run)")
+        return 0
+
+    if not steps:
+        print(header)
+        print("RESULT: NONE · no checks found. Add a `verify` recipe or .crew/config.json (see /crew:bootstrap).")
+        return 3
+
+    state = E.state_dir(root)
+    log_dir = (state / "logs") if state else Path(tempfile.gettempdir())
+    log_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    log_path = log_dir / ("verify-%s-%s.log" % (stamp, args.mode))
+    logs = sorted(log_dir.glob("verify-*.log"))
+    for old in logs[:-30]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+    lines = [header]
+    failed = 0
+    with open(str(log_path), "w") as log:
+        for s in steps:
+            cwd = root / s["cwd"] if s.get("cwd") else root
+            log.write("\n===== %s: %s (in %s)\n" % (s["name"], s["cmd"], cwd))
+            log.flush()
+            timeout = int(s.get("timeout") or DEFAULT_TIMEOUT[args.mode])
+            rc, out, secs = run(s["cmd"], cwd, timeout, log)
+            if rc == 0:
+                lines.append("  [ok]   %-30s %6.1fs" % (s["name"], secs))
+            else:
+                failed += 1
+                why = "timed out" if rc == 124 else "exit %d" % rc
+                lines.append("  [FAIL] %-30s %6.1fs  %s  $ %s" % (s["name"], secs, why, s["cmd"]))
+                lines += E.condense(out)
+    if missing:
+        lines.append("  not installed, skipped: %s" % ", ".join(missing))
+
+    if failed:
+        lines.append("RESULT: FAIL · %d of %d steps failed · full log: %s" % (failed, len(steps), log_path))
+    else:
+        note = ""
+        if args.mode in ("fast", "full"):
+            tree = E.worktree_tree(root)
+            E.mark_green(root, tree)
+            note = " · verify gate cleared"
+        lines.append("RESULT: PASS · %d steps%s · full log: %s" % (len(steps), note, log_path))
+
+    summary = "\n".join(lines)
+    print(summary)
+    if args.out:
+        out_dir = Path(args.out)
+        if not out_dir.is_absolute():
+            out_dir = Path(os.getcwd()) / out_dir
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / ("verify-%s-%s.md" % (args.mode, stamp))).write_text("```\n%s\n```\n" % summary)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

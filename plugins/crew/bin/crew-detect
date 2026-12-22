@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""crew-detect: print, as JSON, the stack and checks crew-verify would use in this repo."""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+import crewlib as E  # noqa: E402
+
+
+def main():
+    root = E.repo_root(os.getcwd())
+    if not root:
+        print(json.dumps({"error": "not inside a git repository"}))
+        return 2
+    config = E.load_config(root)
+    result = E.detect(root, config)
+    result["config_file"] = (root / ".crew" / "config.json").exists()
+    result["stop_gate"] = E.gate_mode(root, config)
+    result["risk_paths"] = config.get("riskPaths", [])
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

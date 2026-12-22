@@ -1,0 +1,405 @@
+# crew: a production engineering pipeline for Claude Code
+
+`crew` adds an engineering team and a set of quality gates to Claude Code:
+
+- **Lanes**: trivial changes stay fast, and risky changes get design, independent tests, security review and a principal-engineer sign-off.
+- **Workflows you invoke**: deliver, plan, grill, debug, investigate, review.
+- **Six specialist agents**, each with one job and least-privilege write access.
+- **A deterministic verify gate**: Claude cannot finish a turn that changed code until the repo's checks pass, or until it explicitly says why they could not run.
+- **Guardrails**: reviewers cannot edit code, and destructive commands ask first.
+
+It **adds to** Claude Code and replaces nothing. It does not change Claude's system prompt, override built-in skills or agents, or edit your `CLAUDE.md`. Everything is namespaced `crew:` and it uses Claude Code's own `/code-review`, `/security-review`, `/ship` and `/steward` where they already do the job.
+
+---
+
+## Contents
+
+1. [Install](#install)
+2. [Quick start](#quick-start)
+3. [How do I…](#how-do-i) (investigate, grill, plan, build, debug, review, refactor)
+4. [Commands](#commands)
+5. [The pipeline and lanes](#the-pipeline-and-lanes)
+6. [The agents](#the-agents)
+7. [The work folder](#the-work-folder)
+8. [crew-verify and the verify gate](#crew-verify-and-the-verify-gate)
+9. [The guard](#the-guard)
+10. [Configuration](#configuration)
+11. [Token and cost profile](#token-and-cost-profile)
+12. [Works well with](#works-well-with)
+13. [Requirements and portability](#requirements-and-portability)
+14. [Troubleshooting](#troubleshooting)
+15. [Developing the plugin](#developing-the-plugin)
+
+---
+
+## Install
+
+The repository is its own plugin marketplace.
+
+```bash
+# from a local clone
+claude plugin marketplace add /path/to/capabilities
+claude plugin install crew@capabilities
+
+# or straight from GitHub, once pushed
+claude plugin marketplace add <owner>/capabilities
+claude plugin install crew@capabilities
+```
+
+Add `--scope project` to the install to enable it for one repository only, recorded in that repo's `.claude/settings.json` so teammates get it too. Start a new session, or run `/reload-plugins`, then check with `/plugin` that `crew` is enabled.
+
+To try it without installing, start Claude Code with `claude --plugin-dir /path/to/capabilities/plugins/crew`.
+
+Update with `claude plugin marketplace update capabilities && claude plugin update crew@capabilities`. Remove with `claude plugin uninstall crew@capabilities`.
+
+## Quick start
+
+```text
+1. cd into a repository and start Claude Code.
+2. /crew:bootstrap            detect the stack and checks, propose .crew/config.json
+3. crew-verify --list         (in your shell or via Claude) see what "verified" means here
+4. /crew:deliver add rate limiting to the login endpoint
+5. Approve the plan when asked (lane 2), then let it run.
+6. Type /ship when it reports "ready".
+```
+
+## How do I…
+
+| I want to… | Use |
+|---|---|
+| Understand how something works, where it happens, or why | `/crew:investigate <question>` |
+| Size a piece of work, or see what a change would affect | `/crew:investigate what would it take to …` |
+| Turn a vague idea into a clear spec | `/crew:grill <idea>` |
+| Stress-test a plan or design doc | `/crew:grill docs/design/foo.md` |
+| Get a design and task plan without building yet | `/crew:deliver plan <request>` |
+| Build a feature end to end | `/crew:deliver <request>` |
+| Fix a bug, a failing or flaky test, or a regression | `/crew:debug <symptom>` |
+| Refactor safely | `/crew:deliver refactor <what and why>` |
+| Change a schema or migrate data | `/crew:deliver <request>` (goes to lane 2 automatically) |
+| Review my branch before opening a PR | `/crew:review` (add `--security`, `--qa`) |
+| Look for security problems | `/crew:review --security`, `crew-verify security`, or `/claude-security` for a deep scan |
+| Pick up where I left off | `/crew:deliver resume <slug>` (unfinished work is listed when a session starts) |
+| Ship it | `/ship`, then `/steward` to watch CI |
+| Just code as usual | Nothing to type: the verify gate and guard work in every session |
+
+They chain naturally: **investigate → grill → plan → build → review → ship.** Each step leaves files in `.crew/work/` that the next one reads.
+
+### Investigate code or a system
+
+```text
+/crew:investigate how does a refund get from the API to the payment provider?
+/crew:investigate why do we retry webhook delivery five times?
+/crew:investigate what breaks if we drop users.legacy_id?
+/crew:investigate what would it take to add SSO via OIDC?
+```
+
+Claude works out what kind of question it is (how, where, why, impact or effort) and gathers evidence to match. It uses call chains, every call site, `git log -S` and blame for "why", and every reader and writer for "impact". For broad sweeps it sends Claude's own Explore agents out in parallel, then reads the key code itself before claiming anything. It never changes code.
+
+**You get** a short answer in the chat, plus `.crew/work/investigate-<slug>/report.md` with file:line evidence and a "confidence and gaps" section. Effort and impact questions also get a list of touch points, risks, a size (S, M or L) and the lane the work would need.
+
+### Grill an idea or a plan
+
+```text
+/crew:grill users should be able to export their data as CSV
+/crew:grill docs/design/rate-limiting.md
+```
+
+Claude reads the relevant code first, so it only asks what the code cannot answer. It maps the open decisions: scope, unhappy paths, data, compatibility, limits, security, rollout and acceptance. Then it interviews you, up to four questions at a time, **each with a recommended answer** so you can accept with one click. It turns vague answers into testable ones ("fast" becomes "p95 under what load?") and points out contradictions and cheaper alternatives. Say "your call" at any point and it uses its defaults, recording them as assumptions. Given a document instead of an idea, it grills the document's gaps and contradictions.
+
+**You get** `.crew/work/<slug>/spec.md` with acceptance criteria (`AC-1…`), decisions and their reasons, assumptions and open questions. Run `/crew:deliver resume <slug>` to build it; the interview is skipped.
+
+### Plan without building
+
+```text
+/crew:deliver plan add multi-currency support to invoices
+```
+
+This runs triage, clarification and design, then stops. For lane-2 work the architect writes `design.md`, `plan.md` and any ADR, and the security reviewer adds a threat model when trust boundaries are involved. Read or edit the files, then run `/crew:deliver resume <slug>` to build from them.
+
+### Build a feature
+
+```text
+/crew:deliver add rate limiting to POST /login: 5 attempts per minute per IP and per account
+```
+
+The full flow is described in [The pipeline and lanes](#the-pipeline-and-lanes). Two tips: the more constraints you put in the request, the fewer questions you get; and you can override the lane ("treat this as lane 2").
+
+### Debug a failure
+
+```text
+/crew:debug tests/test_refunds.py::test_partial_refund fails with KeyError 'currency'
+/crew:debug checkout intermittently returns 500 in staging since yesterday's deploy
+/crew:debug test_worker_shutdown is flaky on CI, failing about 1 run in 10
+/crew:debug p95 of GET /search went from 120ms to 900ms between v1.4 and v1.5
+```
+
+The rule is no fix without a root cause, and no root cause without evidence. Claude:
+1. Reproduces the failure with the smallest command, and reads the whole error.
+2. Traces back to where things first go wrong.
+3. Tests at most three ranked hypotheses, one at a time, logging each in `.crew/work/debug-<slug>/notes.md`. For a regression it can use `git bisect`, asking first if your tree is dirty.
+4. Writes a failing test, fixes the cause rather than the symptom, and runs `crew-verify`.
+5. Searches for the same bug elsewhere.
+
+After three disproved hypotheses it stops and shows you the evidence instead of guessing. A fix that touches risky code is handed to `/crew:deliver`, or at least to `/crew:review`.
+
+**You get** the root cause with file:line, the fix, the regression test, the verify `RESULT:` line, any variants found, and one prevention idea.
+
+### Review before a PR
+
+```text
+/crew:review                    # principal review: branch vs the default branch, plus uncommitted changes
+/crew:review main --security    # add the security reviewer
+/crew:review HEAD~3 --qa        # review the last three commits, with a QA evidence check
+```
+
+The reviewers run independently and in parallel, and never change code. Reports land in `.crew/work/review-…/reviews/`. Ask Claude to fix the findings afterwards if you want.
+
+### Refactor safely
+
+```text
+/crew:deliver refactor the payment module so each provider is a separate adapter
+```
+
+The lane follows the risk. The developer keeps the existing tests green and unchanged, which is how behaviour is proven unchanged, and the principal reviewer checks for accidental behaviour changes and scope creep.
+
+### Migrations and other risky changes
+
+List the risky areas once in `.crew/config.json` (`"riskPaths": ["migrations/", "src/auth/"]`). Any change there goes to lane 2: the architect applies the expand-and-contract migration checklist, the security reviewer checks the design, and the release engineer writes the rollout order and a rollback plan, including what cannot be undone.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/crew:deliver <request>` | Full pipeline, sized to the change's risk |
+| `/crew:deliver plan <request>` | Clarify and design only, then stop with a plan |
+| `/crew:deliver resume <slug>` | Continue unfinished work, including specs from `/crew:grill` |
+| `/crew:grill <idea or doc>` | Requirements and design interview → `spec.md` |
+| `/crew:debug <symptom>` | Root-cause debugging, then a test-first fix |
+| `/crew:investigate <question>` | Read-only, evidence-backed answer and report |
+| `/crew:review [base] [--security] [--qa]` | Independent review of the current branch or uncommitted changes |
+| `/crew:bootstrap [--write]` | Set up a repo: verify commands matched to CI, risk paths, tool report |
+| `crew-verify [fast\|full\|security] [--fix] [--list]` | Run the checks. It also works from any shell inside the repo, with `plugins/crew/bin` on your PATH. |
+
+Skills only run when you type them (`disable-model-invocation`). Claude never starts a workflow on its own, and the skills cost no context until used.
+
+## The pipeline and lanes
+
+`/crew:deliver` first triages the request into a lane and tells you which one, and why. Say "make it lane 2" to override.
+
+| Lane | When | What runs |
+|---|---|---|
+| **0** | Typo, config tweak, small contained fix | Claude does it directly and runs `crew-verify --fix`. No agents. |
+| **1** | Normal feature or fix following existing patterns | Short spec and plan → **developer** → verify → **principal-reviewer** → summary |
+| **2** | New module or service, public API or contract, schema or data migration, auth, money, concurrency, infrastructure, or anything under `riskPaths` | Full pipeline (below) |
+
+Lane 2, step by step:
+
+```
+clarify      Claude interviews you only on questions that change the design → spec.md with AC-1..n
+design       architect → design.md, plan.md, ADR     (+ security-reviewer threat model, in parallel)
+             ⏸ you approve the plan
+tests first  qa-engineer writes failing acceptance tests from the spec
+implement    developer, one task at a time, test-first; Sonnet by default, Opus for hard tasks
+verify       crew-verify full (deterministic)
+review       qa-engineer (evidence matrix) ∥ security-reviewer (diff) → principal-reviewer (final gate)
+fix loop     findings → developer → re-verify → re-review (at most 2 rounds, then you decide)
+deliver      release-engineer → delivery.md (PR text, changelog, rollout, rollback)
+             you type /ship
+```
+
+The orchestrator is your own Claude session running the `deliver` skill. It is the only thing that talks to you and the only thing that starts agents; agents never start each other. Implementation is sequential in your checkout by default, while reviews run in parallel.
+
+## The agents
+
+| Agent | Model | Can write | Job |
+|---|---|---|---|
+| `crew:architect` | Opus | `.crew/`, `docs/` | Design, plan with tasks and acceptance-criteria mapping, ADRs |
+| `crew:developer` | Sonnet (raised to Opus per task by the orchestrator) | Anything | One task test-first, then verify. Cannot start agents. |
+| `crew:qa-engineer` | Sonnet | `.crew/`, test files | Acceptance tests first; afterwards an evidence matrix and edge-case hunting |
+| `crew:security-reviewer` | Opus | `.crew/` | Threat model at design time; diff review and scanner triage afterwards |
+| `crew:principal-reviewer` | Opus | `.crew/`, its own memory | Independent final gate: design fit, correctness risk, tests, operability, verdict |
+| `crew:release-engineer` | Sonnet | `.crew/`, CHANGELOG, `docs/` | Full verify, PR description, rollout and rollback plan. Never pushes. |
+
+Every reviewer ends with `VERDICT: APPROVE | APPROVE_WITH_CONDITIONS | CHANGES_REQUESTED | BLOCKED` and the path of its report. A hook sends an agent back if either is missing.
+
+The principal reviewer keeps a project memory (`.claude/agent-memory/principal-reviewer/`) of recurring issues in your codebase, so it gets sharper over time. Commit that folder to share it with the team, or ignore it in git to keep it to yourself.
+
+You can also use any agent directly, for example "use crew:principal-reviewer to review my last commit".
+
+## The work folder
+
+Agents hand work to each other through files, not through the conversation. That keeps each agent's context small, survives context compaction, and lets you resume tomorrow.
+
+```
+.crew/
+├── .gitignore          contains "work/", created automatically
+├── config.json         optional repo settings; commit it
+└── work/<slug>/        one folder per change, ignored by git
+    ├── ledger.md       status, lane, base commit, decisions made for you
+    ├── spec.md         problem, scope, non-goals, acceptance criteria AC-1..n
+    ├── design.md       architect (lane 2)
+    ├── plan.md         tasks T1..n, each mapped to acceptance criteria and files
+    ├── threat-model.md security reviewer, design mode (lane 2)
+    ├── tasks/T1.md     developer reports
+    ├── evidence/       crew-verify summaries
+    ├── reviews/        qa.md, security.md, principal.md, code-review.md
+    └── delivery.md     release engineer (lane 2)
+```
+
+ADRs go to your repo's ADR folder (`docs/adr/` by default) and are meant to be committed.
+
+## crew-verify and the verify gate
+
+`crew-verify` is the single definition of "verified" for a repo. It is on Claude's PATH while the plugin is enabled.
+
+```bash
+crew-verify            # fast: format check on changed files, lint, typecheck, unit tests
+crew-verify --fix      # same, but applies the formatter to changed files first
+crew-verify full       # full build and test suite, plus security scanners
+crew-verify security   # scanners only: gitleaks, semgrep, osv-scanner, cargo-audit, pip-audit, npm audit
+crew-verify --list     # show the commands without running them
+crew-verify --out DIR  # also save the summary as evidence
+```
+
+**How it finds the checks**, first match wins:
+1. `.crew/config.json` → `verify.fast` / `verify.full` / `verify.security`
+2. A `verify` (and `verify-full`) recipe in `justfile`, `Makefile` or `package.json` scripts
+3. Auto-detection at the repo root plus first-level subprojects:
+
+| Stack | Fast | Full adds | Format (changed files) |
+|---|---|---|---|
+| Rust | `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` | `cargo audit`, `cargo deny` | `rustfmt` with the crate's edition |
+| Python | `ruff check`, `mypy` or `pyright` if configured, `pytest -q` (through uv, poetry or `.venv`) | `pip-audit` | `ruff format` or `black` |
+| TypeScript/JS | `lint`, `typecheck` (or `tsc --noEmit`), `test` scripts with `CI=1` | `build`, `test:e2e`, `test:integration`, `npm audit`/`pnpm audit` | Prettier or Biome, if configured |
+| Java | `./gradlew check` or `./mvnw test` | `./gradlew build` or `./mvnw verify` | (handled by your build) |
+
+**Output is condensed on purpose.** Each step prints `[ok]` or `[FAIL]`, and failing steps show only the error lines. The full log is written to `.git/crew/logs/`, and the path is printed. That is the biggest token saving in the plugin: test output never floods the context.
+
+**The gate.** When Claude, or the developer agent, tries to finish a turn, a Stop hook checks:
+- Did files other than docs change since this session started? Your own uncommitted work from before the session does not count.
+- Has the current working tree, compared by content, passed `crew-verify` (fast or full)?
+
+If code changed and the tree has not passed, the stop is blocked once, with a message asking Claude to run `crew-verify --fix`. If Claude stops again on the same tree, for example because a toolchain is missing, it is let through, and you see the notice "finished without a passing crew-verify". The gate never loops and never runs the checks itself, so it adds no tokens when nothing changed.
+
+Committing does not reset the gate, because it compares tree contents. Repos where no checks can be detected are never gated.
+
+## The guard
+
+A `PreToolUse` hook, best effort and not a sandbox:
+
+- **Write scopes**: architect → `.crew/` and docs; QA → `.crew/` and test files; security, principal and release → their reports (plus memory or CHANGELOG). The developer and your own session are not restricted.
+- **Read-only shell** for the architect and reviewers: commits, checkouts, `rm`, `sed -i`, redirects into files, installs, `--fix` and `--write` formatters are denied.
+- **Dangerous commands ask first**, in every session: force push, push to `main`/`master`, `git reset --hard`, `git clean -f`, `git checkout .`, `rm -rf /`-style paths, `terraform apply/destroy`, `kubectl apply/delete/...`, `helm upgrade/...`, package publishing, `gh pr merge`, cloud resource deletion, `DROP TABLE` and the like.
+
+## Configuration
+
+Everything is optional. `/crew:bootstrap` writes `.crew/config.json` for you.
+
+```json
+{
+  "verify": {
+    "fast": ["cargo clippy --all-targets -- -D warnings", "cargo test"],
+    "full": [{ "name": "integration", "cmd": "just test-integration", "timeout": 1800 }],
+    "security": ["gitleaks detect --no-banner --redact"]
+  },
+  "riskPaths": ["migrations/", "src/auth/", "infra/", "*.proto"],
+  "stopGate": "block",
+  "guard": { "dangerousBash": "ask" },
+  "format": true
+}
+```
+
+| Setting | Values | Default |
+|---|---|---|
+| `verify.fast` / `full` / `security` | list of commands, or `{name, cmd, cwd, timeout}` objects | auto-detected |
+| `riskPaths` | paths and globs that force lane 2 | none |
+| `stopGate` (or env `CREW_STOP_GATE`) | `block`, `warn` (notify only), `off` | `block` |
+| `guard.dangerousBash` (or env `CREW_GUARD`) | `ask`, `off` | `ask` |
+| `format` | `false` turns off the changed-file format step | `true` |
+
+Environment variables can be set per user in `~/.claude/settings.json` under `"env"`, for example `{"env": {"CREW_STOP_GATE": "warn"}}`.
+
+## Token and cost profile
+
+| Part | Context cost |
+|---|---|
+| 6 skills | **Zero** until you type them (`disable-model-invocation`) |
+| 6 agent descriptions | Always listed, about 400–450 tokens in total |
+| Session-start note | Zero, unless unfinished work exists (then a few lines) |
+| Agent instructions | Only while that agent runs |
+| Checklists in `references/` | Only when an agent decides it needs one |
+| Hooks | Plain scripts, no model calls; silent when they pass |
+| `crew-verify` output | Failures only. Full logs stay on disk. |
+
+Model choices: Opus where judgment matters most (architect, security, principal), Sonnet for implementation, QA and release work, and the orchestrator raises the developer to Opus only for hard tasks and later fix rounds. Lane 0 and 1 work skips most agents. To see where tokens actually go, the official `session-report` plugin breaks down a session's usage.
+
+## Works well with
+
+Built into Claude Code, and used by the pipeline:
+- `/code-review`: line-level bug finding. The orchestrator can add it to lane-2 reviews, and the principal reviewer reads its findings instead of duplicating them.
+- `/security-review`: a quick security pass on pending changes.
+- `/ship` and `/steward`: commit, push, open the PR, and watch CI. You type these; the pipeline never pushes.
+
+Optional plugins from the official marketplace (`/plugin install <name>@claude-plugins-official`):
+- `rust-analyzer-lsp`, `pyright-lsp`, `typescript-lsp`, `jdtls-lsp`: real type information and diagnostics for all agents
+- `claude-security`: deep multi-agent vulnerability scans and threat modelling. The security reviewer recommends it for large or auth-heavy changes.
+- `context7`: current library documentation, so agents invent fewer APIs
+- `playwright`: browser end-to-end testing
+
+Optional CLI tools that `crew-verify security` uses when present: `gitleaks`, `semgrep`, `osv-scanner`, `cargo-audit`, `cargo-deny`, `pip-audit`.
+
+## Requirements and portability
+
+- Claude Code with plugin support. Developed against v2.1.354.
+- `git`, `bash` and **Python 3.8+** (standard library only) for the hooks and `crew-verify`. Without Python the hooks step aside rather than break your session, and you are told once at session start.
+- macOS and Linux. On Windows, use Git Bash.
+- No absolute paths, and no state in your working tree except `.crew/`. Gate state and logs live in `.git/crew/`.
+- The plugin's own scripts make no network calls. The scanners that `crew-verify security` runs may: semgrep downloads registry rules, and the audit tools fetch advisory databases.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Gate keeps asking to verify | Run `crew-verify --list` to see what it runs. Make `fast` quicker, or move slow suites to `full` in `.crew/config.json`. As a temporary measure, set `CREW_STOP_GATE=warn`. |
+| "RESULT: NONE · no checks found" | Run `/crew:bootstrap`, or add a `verify` recipe or `.crew/config.json`. |
+| A check needs services (database, Docker) | Put it in `verify.full` and start the services first, or note it as a manual step in the config. |
+| The guard blocked something legitimate | The rules are in `hooks/guard.py`. Set `CREW_GUARD=off` for dangerous-command prompts, and please report false positives. |
+| Agents or skills do not appear | Run `/plugin` to check that `crew` is enabled, then `/reload-plugins`. Validate with `claude plugin validate <path>/plugins/crew`. |
+| See what a hook decided | Run `claude --debug`, or run the hook by hand: `echo '<json>' \| bash hooks/run.sh guard`. |
+
+## Developing the plugin
+
+```bash
+python3 -m unittest discover -s tests     # hook, gate, guard and detection tests (repo root)
+claude plugin validate plugins/crew       # manifest, agents, skills, hooks
+claude plugin eval plugins/crew           # behaviour evals; real model calls, so it costs money
+```
+
+Evals live in `plugins/crew/evals/`. Each case runs with and without the plugin, so the report shows the plugin's effect. The two starter cases check that trivial requests stay in lane 0 with no agents, and that `/crew:review` catches a planted authorisation bug. Add a case whenever you change a prompt. Cases that grant `Bash` need an OS sandbox for the eval runner, so run them on Linux CI if they are refused locally.
+
+Layout:
+
+```
+plugins/crew/
+├── .claude-plugin/plugin.json
+├── agents/       architect, developer, qa-engineer, security-reviewer, principal-reviewer, release-engineer
+├── skills/       deliver, grill, debug, investigate, review, bootstrap
+├── references/   checklists loaded on demand, plus lang/{rust,python,typescript,java}.md
+├── hooks/        hooks.json, run.sh, session_start.py, guard.py, stop_gate.py
+├── bin/          crew-verify, crew-detect  (on Claude's PATH while enabled)
+├── lib/          crewlib.py                (shared by hooks and bin)
+└── evals/        claude plugin eval cases
+```
+
+Known limits in v0.1:
+- Parallel implementation in worktrees is opt-in and manual to merge.
+- Auto-detection looks at the repo root and one level down. Larger monorepos should list their checks in `.crew/config.json`.
+- The guard's command matching is pattern-based, so it is a seatbelt, not a sandbox.
+
+## Acknowledgements
+
+Ideas drawn from [obra/superpowers](https://github.com/obra/superpowers) (systematic debugging, verification before completion), [mattpocock/skills](https://github.com/mattpocock/skills) (grilling), and [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (spec-driven development, doubt-driven review). The text in this plugin is original.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

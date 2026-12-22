@@ -1,0 +1,33 @@
+# capabilities
+
+A Claude Code plugin marketplace containing **`crew`**: a production engineering pipeline that adds risk-based lanes, specialist agents (architect, developer, QA, security, principal reviewer, release engineer), a deterministic verify gate, and write guardrails to Claude Code, without replacing any of its built-in behaviour.
+
+```bash
+claude plugin marketplace add /path/to/capabilities     # or <owner>/capabilities once on GitHub
+claude plugin install crew@capabilities
+```
+
+Then, in any repository:
+
+```text
+/crew:bootstrap                       set up checks and risk paths for this repo
+/crew:investigate <question>          evidence-backed answer about the code (read-only)
+/crew:grill <idea or plan doc>        requirements and design interview → spec
+/crew:deliver <what to build or fix>  run a change through the pipeline (add "plan" to stop after design)
+/crew:debug <symptom>                 root-cause debugging and a test-first fix
+/crew:review                          independent review of your current changes
+```
+
+**Full documentation: [plugins/crew/README.md](plugins/crew/README.md)**
+
+## Repository layout
+
+```
+.claude-plugin/marketplace.json   marketplace manifest
+plugins/crew/                     the plugin
+tests/                            unit tests for hooks and scripts (python3 -m unittest discover -s tests)
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
