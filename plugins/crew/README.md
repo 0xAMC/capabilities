@@ -317,6 +317,9 @@ Everything is optional. `/crew:bootstrap` writes `.crew/config.json` for you.
 | `stopGate` (or env `CREW_STOP_GATE`) | `block`, `warn` (notify only), `off` | `block` |
 | `guard.dangerousBash` (or env `CREW_GUARD`) | `ask`, `off` | `ask` |
 | `format` | `false` turns off the changed-file format step | `true` |
+| `processRefs` | `false` turns off the check that fails `crew-verify` when a change adds crew task or criterion ids (`T3`, `AC-2`), `.crew/work` paths or task-named files to the repo | `true` |
+
+Crew's ids and work folder stay out of your repo: plans and reviews use `T3` and `AC-2`, but agents name tests and files for the behaviour they cover, keep comments to what the code cannot say, and write PR text for people who have never seen `.crew/`. `crew-verify` enforces the ids part on every fast and full run.
 
 Environment variables can be set per user in `~/.claude/settings.json` under `"env"`, for example `{"env": {"CREW_STOP_GATE": "warn"}}`.
 

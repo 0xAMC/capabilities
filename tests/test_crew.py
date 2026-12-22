@@ -53,6 +53,45 @@ class Repo(unittest.TestCase):
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
 
+
+class ProcessRefsTest(Repo):
+    def test_clean_change_passes(self):
+        (self.dir / "app.py").write_text("x = 1\n# retry once: the API drops the first request after idle\ny = 2\n")
+        self.assertEqual(E.process_refs(self.dir), [])
+        r = self.verify()
+        self.assertEqual(r.returncode, 0, r.stdout.decode())
+        self.assertIn("[ok]   no crew references", r.stdout.decode())
+
+    def test_ids_paths_and_task_files_fail(self):
+        (self.dir / "app.py").write_text("x = 1\n# AC-3: reject empty names\n")
+        (self.dir / "t5_redirects.py").write_text("# moved here by task T5\n")
+        (self.dir / "notes.md").write_text("see .crew/work/auth/plan.md\n")
+        found = {(p, what) for p, _, what in E.process_refs(self.dir)}
+        self.assertEqual(found, {("app.py", "criterion id"), ("t5_redirects.py", "file named after a task"),
+                                 ("t5_redirects.py", "task id"), ("notes.md", "work-folder path")})
+        r = self.verify()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("app.py:2  criterion id", r.stdout.decode())
+
+    def test_only_added_lines_count(self):
+        (self.dir / "old.py").write_text("# AC-1 was here before crew\n")
+        git(self.dir, "add", "-A")
+        git(self.dir, "commit", "-qm", "old")
+        (self.dir / "old.py").write_text("# AC-1 was here before crew\nz = 3\n")
+        self.assertEqual(E.process_refs(self.dir), [])
+
+    def test_crew_folder_gitignore_and_generic_t_names_ignored(self):
+        (self.dir / ".gitignore").write_text(".crew/work\n")
+        (self.dir / "types.rs").write_text("fn f<T1: Clone>(a: T1) {}\nlet id = \"t1\";\n")
+        self.assertEqual(E.process_refs(self.dir), [])
+
+    def test_can_be_turned_off(self):
+        (self.dir / ".crew" / "config.json").write_text(json.dumps({"verify": {"fast": ["true"]}, "processRefs": False}))
+        (self.dir / "app.py").write_text("# AC-3\n")
+        r = self.verify()
+        self.assertEqual(r.returncode, 0, r.stdout.decode())
+        self.assertNotIn("crew references", r.stdout.decode())
+
 class TreeTest(Repo):
     def test_tree_is_content_based(self):
         (self.dir / "new.py").write_text("y = 2\n")
