@@ -84,7 +84,7 @@ After two rounds without approval, stop. Set `status: blocked` and give the user
 ## 8. Deliver
 
 - **Lane 2:** start `release-engineer` with "Work folder: .crew/work/<slug>." It runs the full checks and writes `delivery.md`.
-- **Lane 1:** add a short PR description to the ledger yourself.
+- **Lane 1:** add a short PR description to the ledger yourself, with no task ids or crew terms in it.
 
 Set `status: ready` and finish with a summary of at most 12 lines: lane, what changed, the verify `RESULT:` line, each verdict, conditions carried forward, and the next step. The next step is usually: "Type `/ship` to commit, push and open the PR (and `/steward` to watch CI)". Do not commit, push or open PRs yourself unless the user asks.
 
@@ -92,6 +92,7 @@ Set `status: ready` and finish with a summary of at most 12 lines: lane, what ch
 
 - Evidence or it did not happen. Report checks by their `RESULT:` lines; never say "tests pass" without one.
 - Do not repeat work that agents already do. Do not re-review code yourself after the principal reviewer, and do not paste reports into the chat.
+- Task and criterion ids, lanes and work-folder paths stay in `.crew/`. Code, comments, test and file names, commit messages and PR text never mention them. Keep comments to what the code cannot say.
 - Stop and ask the user before anything destructive, irreversible, or outside this repo: data migrations against real environments, deploys, force pushes.
 
 `crew-verify` is on PATH while the plugin is enabled. If the command is not found, run `${CLAUDE_PLUGIN_ROOT}/bin/crew-verify` instead.

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """crew-verify: run this repo's checks and print a short result.
 
-    crew-verify            fast checks: format (changed files), lint, typecheck, unit tests
+    crew-verify            fast checks: format (changed files), lint, typecheck, unit tests,
+                           and no crew task or criterion ids added to the repo
     crew-verify full       full build and test suite, plus security scanners
     crew-verify security   security scanners only
     --fix                 apply formatters to changed files first
@@ -108,11 +109,14 @@ def main():
     langs = ", ".join("%s%s" % (p["lang"], "" if p["dir"] == "." else " (%s/)" % p["dir"]) for p in det["projects"]) or "unknown stack"
     header = "crew-verify %s · %s · checks from %s" % (args.mode, langs, det["source"])
     missing = [m["tool"] for m in det["missing"]] if args.mode in ("full", "security") else []
+    refcheck = args.mode in ("fast", "full") and config.get("processRefs", True) is not False
 
     if args.list:
         print(header)
         for s in steps:
             print("  %-28s %s%s" % (s["name"], s["cmd"], ("   (in %s/)" % s["cwd"]) if s.get("cwd") else ""))
+        if refcheck:
+            print("  %-28s %s" % ("no crew references", "built in: no task or criterion ids added to the repo"))
         if missing:
             print("  not installed, skipped: %s" % ", ".join(missing))
         if not steps:
@@ -152,18 +156,29 @@ def main():
                 why = "timed out" if rc == 124 else "exit %d" % rc
                 lines.append("  [FAIL] %-30s %6.1fs  %s  $ %s" % (s["name"], secs, why, s["cmd"]))
                 lines += E.condense(out)
+        if refcheck:
+            refs = E.process_refs(root)
+            if refs:
+                failed += 1
+                lines.append("  [FAIL] %-30s %d found. Code, comments, docs and file names must not mention crew"
+                             " task or criterion ids or the work folder. Rename or reword:" % ("no crew references", len(refs)))
+                lines += ["         %s%s  %s" % (path, ":%d" % no if no else "", what) for path, no, what in refs[:15]]
+                if len(refs) > 15:
+                    lines.append("         ... and %d more" % (len(refs) - 15))
+            else:
+                lines.append("  [ok]   %-30s" % "no crew references")
     if missing:
         lines.append("  not installed, skipped: %s" % ", ".join(missing))
 
     if failed:
-        lines.append("RESULT: FAIL · %d of %d steps failed · full log: %s" % (failed, len(steps), log_path))
+        lines.append("RESULT: FAIL · %d of %d steps failed · full log: %s" % (failed, len(steps) + refcheck, log_path))
     else:
         note = ""
         if args.mode in ("fast", "full"):
             tree = E.worktree_tree(root)
             E.mark_green(root, tree)
             note = " · verify gate cleared"
-        lines.append("RESULT: PASS · %d steps%s · full log: %s" % (len(steps), note, log_path))
+        lines.append("RESULT: PASS · %d steps%s · full log: %s" % (len(steps) + refcheck, note, log_path))
 
     summary = "\n".join(lines)
     print(summary)

@@ -211,6 +211,70 @@ def changed_files(root):
     return result
 
 
+
+# crew's own vocabulary, which must not leak into a repo's code, docs or file names.
+PROCESS_REF_PATTERNS = (
+    (re.compile(r"\bAC-\d+\b"), "criterion id"),
+    (re.compile(r"\b[Tt]ask T\d+\b"), "task id"),
+    (re.compile(r"\.crew/work\b"), "work-folder path"),
+)
+PROCESS_REF_FILE = re.compile(r"(?:^|/)t\d+_[^/]+$")
+
+
+def _added_lines(root, tracked):
+    """{path: [(line number, text)]} for lines added vs HEAD in tracked files."""
+    result = {}
+    if not tracked:
+        return result
+    out = _git(["diff", "HEAD", "-U0", "--no-color", "--no-ext-diff", "--no-renames", "--"] + tracked, root)
+    path, line = None, 0
+    for raw in (out or "").splitlines():
+        if raw.startswith("+++ "):
+            path = raw[6:] if raw.startswith("+++ b/") else None
+        elif raw.startswith("@@"):
+            m = re.search(r"\+(\d+)", raw)
+            line = int(m.group(1)) if m else 0
+        elif raw.startswith("+") and path:
+            result.setdefault(path, []).append((line, raw[1:]))
+            line += 1
+    return result
+
+
+def process_refs(root):
+    """Crew process references (criterion and task ids, work-folder paths, task-named files)
+    that the working tree adds compared with HEAD. Returns [(path, line or 0, what)]."""
+    root = Path(root)
+    changed = [
+        c for c in changed_files(root)
+        if not c.startswith(".crew/") and Path(c).name != ".gitignore" and not is_noise_path(c)
+    ]
+    if not changed:
+        return []
+    has_head = bool(_git(["rev-parse", "--verify", "-q", "HEAD"], root))
+    tracked = []
+    if has_head:
+        out = _git(["ls-files", "-z", "--"] + changed, root, binary=True) or b""
+        tracked = [n for n in out.decode("utf-8", "replace").split("\0") if n]
+    lines = _added_lines(root, tracked)
+    findings = []
+    for rel in changed:
+        if rel not in tracked:
+            if PROCESS_REF_FILE.search(rel):
+                findings.append((rel, 0, "file named after a task"))
+            try:
+                data = (root / rel).read_bytes()[:1000000]
+            except OSError:
+                continue
+            if b"\0" in data[:8000]:
+                continue
+            lines[rel] = list(enumerate(data.decode("utf-8", "replace").splitlines(), 1))
+        for no, text in lines.get(rel, []):
+            for rx, what in PROCESS_REF_PATTERNS:
+                if rx.search(text):
+                    findings.append((rel, no, what))
+                    break
+    return findings
+
 def is_doc_path(rel):
     rel = rel.replace("\\", "/")
     if any(rel.startswith(d) for d in DOC_DIRS):

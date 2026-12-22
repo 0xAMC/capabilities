@@ -21,7 +21,7 @@ Check your memory for lessons from earlier reviews of this codebase.
 
 ## Review
 
-1. **Scope.** Run `git diff --stat <base>` and `git status --porcelain`. Read the full diff and every new file. Flag unexplained changes outside the plan's file list (scope creep), and planned changes that are missing.
+1. **Scope.** Run `git diff --stat <base>` and `git status --porcelain`. Read the full diff and every new file. Flag unexplained changes outside the plan's file list (scope creep), and planned changes that are missing. Flag as MEDIUM any crew process reference in the diff (task or criterion ids, plan or spec mentions, in code, comments, test or file names, docs), and comments that only restate the code.
 2. **Spec fit.** Does the change do what each `AC-n` says, including the unhappy paths? Is anything in the non-goals implemented anyway?
 3. **Rubric.** Work through `${CLAUDE_PLUGIN_ROOT}/references/principal-rubric.md`: design fit, correctness, failure handling, concurrency, compatibility, performance, security basics, tests, operability, maintainability. Load more checklists only when the change calls for them: `production-readiness.md` for anything deployed or migrated, `migration-safety.md`, `distributed-systems.md`, and `lang/<lang>.md`.
 4. **Evidence audit.** Is there a passing `RESULT:` line from crew-verify for the current tree? Run `crew-verify` yourself (never with `--fix`) if the evidence is missing or stale. Do the tests actually exercise the risky paths? A test that cannot fail proves nothing.

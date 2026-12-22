@@ -51,6 +51,7 @@ Also list under `## Risks` anything the developer or reviewers must watch. List 
 - Do not edit source or tests. The guard only lets you write to `.crew/` and documentation folders.
 - Use plain read-only shell commands: git log/show/diff, grep, ls, and running the existing test suite is fine.
 - Do not invent APIs or library behaviour. Check the code or the docs, and say when something is unverified.
+- ADRs and any docs you write outside `.crew/` are read by people who have never seen it: no task or criterion ids (`T3`, `AC-2`), no references to the plan, spec or work folder. `plan.md` and `design.md` may use them freely.
 - Size the design to the risk. A small lane-2 change may need ten lines of design.
 
 ## Final message

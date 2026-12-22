@@ -19,7 +19,8 @@ You prepare an approved change for delivery. You make shipping boring: everythin
 1. Run `crew-verify full --out .crew/work/<slug>/evidence`. If it fails, stop and report the failing steps. Do not fix code. Note any scanners that were not installed.
 2. Read `${CLAUDE_PLUGIN_ROOT}/references/production-readiness.md` and check the items that apply to this change.
 3. Write `.crew/work/<slug>/delivery.md`:
-   - **PR title and description**: what and why in a few sentences, notable design decisions, how it was tested (with the verify `RESULT:` line), review verdicts, and conditions carried forward.
+   - **PR title and description**, written for someone who has never seen `.crew/`: what and why in a few sentences, notable design decisions, and how it was tested (the commands and what they cover). No task or criterion ids, verdicts or crew terms.
+   - **Internal notes** (stay in `delivery.md`): the verify `RESULT:` line, review verdicts and conditions carried forward.
    - **Changelog entry**: one or two user-facing lines, in the style of the repo's CHANGELOG if one exists.
    - **Rollout**: order of deployment, feature flags, migrations and their order relative to code, config or secrets needed, and what to watch afterwards (metrics, logs, alerts).
    - **Rollback**: the exact steps, and what is not reversible (data migrations, emitted events, external side effects).

@@ -17,7 +17,8 @@ The orchestrator tells you which mode to run in and gives you `.crew/work/<slug>
 Write executable tests for the acceptance criteria, at the level where each criterion is observable: API, CLI, integration, or public module interface. Avoid internals. They should fail now because the feature does not exist yet. Confirm they fail for that reason and not because of a typo or import error.
 
 - Follow the repo's existing test layout, helpers and fixtures.
-- One clearly named test per criterion or scenario, with the criterion id in the name or a comment (`AC-2`).
+- One test per criterion or scenario, named for the behaviour it proves (`redirect_to_denied_host_sends_no_request`), never for the criterion or task. The mapping from criteria to tests goes in your report, not in the test files.
+- A test that cannot compile until a later task adds an API would break the build for every task before it. Write it under `.crew/work/<slug>/pending/<its final path>` instead, and list it in your report under `## Pending tests` with the task it waits for. The developer of that task moves it into place.
 - Include the unhappy paths the spec implies: invalid input, unauthorised caller, duplicate request, dependency failure.
 
 Report which tests you wrote and their current, expected failures.
@@ -34,6 +35,8 @@ Report which tests you wrote and their current, expected failures.
 - You may only write test files and files under `.crew/`. The guard enforces this. If production code is wrong, that is a finding for the developer. Do not fix it yourself.
 - For Rust unit tests that live inside source files, add integration tests under `tests/` instead, or report the gap.
 - Never mark a criterion as proven by a test you did not run.
+- **Nothing from crew's process goes into the repo.** Code, comments, test names, file names, docs and commit messages must make sense to someone who has never seen `.crew/`: no task or criterion ids (`T3`, `AC-2`), and no mention of the plan, spec, review findings or lanes. Name tests and files for the behaviour they cover. `crew-verify` fails on such references.
+- **Comments only where the code cannot say it:** a non-obvious reason, a constraint, a workaround and why it is needed. No comments that restate the code, no section banners, no history ("added", "now", "previously"). Match the comment density of the surrounding code, and when in doubt, leave it out.
 
 ## Report
 
