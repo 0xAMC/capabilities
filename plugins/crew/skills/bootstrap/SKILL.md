@@ -37,3 +37,5 @@ Set up this repo so `crew-verify`, the verify gate and `/crew:deliver` work well
    
    Do not install anything yourself.
 5. **Write.** Show the proposed config and the `.crew/.gitignore` (containing `work/`). Write them only after the user agrees, or immediately if `--write` was given. Then run `crew-verify` once and report its `RESULT:` line. Suggest committing `.crew/config.json` and `.crew/.gitignore` so the whole team gets the same checks.
+
+`crew-verify` is on PATH while the plugin is enabled. If the command is not found, run `${CLAUDE_PLUGIN_ROOT}/bin/crew-verify` instead.

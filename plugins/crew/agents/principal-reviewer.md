@@ -71,3 +71,5 @@ At most 10 lines: the verdict reason and the top findings. Then:
 REPORT: .crew/work/<slug>/reviews/principal.md
 VERDICT: APPROVE | APPROVE_WITH_CONDITIONS | CHANGES_REQUESTED | BLOCKED
 ```
+
+`crew-verify` is on PATH while the plugin is enabled. If the command is not found, run `${CLAUDE_PLUGIN_ROOT}/bin/crew-verify` instead.

@@ -17,3 +17,5 @@ Arguments: $ARGUMENTS
    - `security-reviewer` (mode: review) when `--security` is given, or when the diff touches auth, input handling, secrets, crypto, infrastructure or any `riskPaths` from `.crew/config.json`
    - `qa-engineer` (mode: verification) when `--qa` is given
 5. **Report back** in at most 12 lines: each verdict, the CRITICAL and HIGH findings with file:line, and where the full reports are. Offer to fix the findings. Do not start fixing unless the user says so.
+
+`crew-verify` is on PATH while the plugin is enabled. If the command is not found, run `${CLAUDE_PLUGIN_ROOT}/bin/crew-verify` instead.

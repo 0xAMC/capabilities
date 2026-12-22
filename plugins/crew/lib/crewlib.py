@@ -80,10 +80,41 @@ def plugin_root():
 # git
 
 
+_GIT_FALLBACKS = (
+    "/opt/homebrew/bin/git",
+    "/usr/local/bin/git",
+    "/Library/Developer/CommandLineTools/usr/bin/git",
+    "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+)
+_git_bin = None
+
+
+def git_bin():
+    """A git that runs. On macOS /usr/bin/git is an xcrun stub that fails inside
+    sandboxes (it cannot reach its cache or the Xcode selection), so if the git on
+    PATH does not run, try the real binaries behind it."""
+    global _git_bin
+    if _git_bin:
+        return _git_bin
+    for candidate in (shutil.which("git"),) + _GIT_FALLBACKS:
+        if not candidate or not os.access(candidate, os.X_OK):
+            continue
+        try:
+            ok = subprocess.run([candidate, "--version"], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, timeout=10).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            ok = False
+        if ok:
+            _git_bin = candidate
+            return candidate
+    _git_bin = "git"
+    return _git_bin
+
+
 def _git(args, cwd, env=None, binary=False, timeout=120):
     try:
         p = subprocess.run(
-            ["git"] + list(args),
+            [git_bin()] + list(args),
             cwd=str(cwd),
             env=env,
             stdout=subprocess.PIPE,

@@ -28,6 +28,19 @@ plugins/crew/                     the plugin
 tests/                            unit tests for hooks and scripts (python3 -m unittest discover -s tests)
 ```
 
+## Testing
+
+```bash
+python3 -m unittest discover -s tests          # unit tests: no model calls, free
+
+cd plugins/crew                                # behaviour evals: real model calls, capped spend
+claude plugin eval . --tag crew --runs 1 --ablation none \
+  --scaffold --trust-plugin --no-publish --max-cost-usd 5 \
+  --allow-tools Edit Write Bash
+```
+
+See [Evals](plugins/crew/README.md#evals-does-it-actually-help) for what each case checks, how scoring works, and how to compare crew against plain Claude Code.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

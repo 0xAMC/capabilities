@@ -51,7 +51,7 @@ Ask the user only questions whose answers change what gets built. Batch up to fo
 
 - **Lane 1:** write `plan.md` yourself: one to three tasks in the format the architect uses (`## T1: …` with AC, Files, Depends on, Tests).
 - **Lane 2:** start `architect` with: "Work folder: .crew/work/<slug>. Design the change in spec.md and write design.md and plan.md." If the change touches trust boundaries, input handling, auth, secrets or infrastructure, start `security-reviewer` in parallel with "Mode: design. Work folder: .crew/work/<slug>." When both finish, add the threat model's required controls to `spec.md` as acceptance criteria. If they change the design, ask the architect to update the plan.
-- **Approval (lane 2):** show the user the plan in at most 15 lines: approach, tasks, risks, open questions. Set `status: awaiting-approval` and wait. Do not write code before approval.
+- **Approval (lane 2):** show the user the plan in at most 25 lines, so they can approve without opening `plan.md`: the approach; then, for each step or release, what changes (files or modules), the gate that must hold before it starts (for example, every instance runs the previous release), how far it can be rolled back, and, for data changes, how it avoids long locks and large single writes; then the main risks and open questions. Set `status: awaiting-approval` and wait. Do not write code before approval.
 
 ## 4. Implement
 
@@ -93,3 +93,5 @@ Set `status: ready` and finish with a summary of at most 12 lines: lane, what ch
 - Evidence or it did not happen. Report checks by their `RESULT:` lines; never say "tests pass" without one.
 - Do not repeat work that agents already do. Do not re-review code yourself after the principal reviewer, and do not paste reports into the chat.
 - Stop and ask the user before anything destructive, irreversible, or outside this repo: data migrations against real environments, deploys, force pushes.
+
+`crew-verify` is on PATH while the plugin is enabled. If the command is not found, run `${CLAUDE_PLUGIN_ROOT}/bin/crew-verify` instead.

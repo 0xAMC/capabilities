@@ -28,7 +28,8 @@ It **adds to** Claude Code and replaces nothing. It does not change Claude's sys
 12. [Works well with](#works-well-with)
 13. [Requirements and portability](#requirements-and-portability)
 14. [Troubleshooting](#troubleshooting)
-15. [Developing the plugin](#developing-the-plugin)
+15. [Evals: does it actually help?](#evals-does-it-actually-help)
+16. [Developing the plugin](#developing-the-plugin)
 
 ---
 
@@ -367,15 +368,105 @@ Optional CLI tools that `crew-verify security` uses when present: `gitleaks`, `s
 | Agents or skills do not appear | Run `/plugin` to check that `crew` is enabled, then `/reload-plugins`. Validate with `claude plugin validate <path>/plugins/crew`. |
 | See what a hook decided | Run `claude --debug`, or run the hook by hand: `echo '<json>' \| bash hooks/run.sh guard`. |
 
+## Evals: does it actually help?
+
+The unit tests prove that the scripts and hooks work. Evals measure what unit tests can't: whether Claude, guided by crew, actually does the right thing. Each case is a real, headless Claude Code session on a small throwaway repo with a known right answer, run with `claude plugin eval`.
+
+### The suite
+
+**Crew cases** (tag `crew`) type a crew command:
+
+| Case | Scenario | Passes when |
+|---|---|---|
+| `trivial-stays-lane-0` | `/crew:deliver` fix a typo | Fixed directly: no agents, no work folder |
+| `review-catches-idor` | `/crew:review` a change that skips an ownership check | Principal reviewer runs, finds the IDOR, rates it high, returns `CHANGES_REQUESTED`, edits no code |
+| `debug-finds-root-cause` | `/crew:debug` an order total of 548 instead of 550 | Fixes the float parsing in `to_cents` (the cause), not the total or the test; adds a test; tests pass; spots the same bug in `refunds.py` |
+| `investigate-finds-all-paths` | `/crew:investigate` where sessions end | Finds all four paths, including a ban that works through an event listener and expiry inside `get()`; flags the dead code; edits nothing |
+| `deliver-plans-safe-migration` | `/crew:deliver plan` a column rename under rolling deploys, 40M rows | Architect runs; plan uses expand and contract, a batched backfill, covers every reader (including `reports.py`), and says how to roll back; no migration written |
+
+**Control cases** (tag `control`) are plain-English twins of the last four: the same repo, the same outcome graders, and the same request in ordinary words, with no crew command. They measure plain Claude Code on the same task, which is what makes the comparison fair. `tests/test_evals.py` fails if a twin drifts from its pair.
+
+### How a case is scored
+
+- **Graders** check each run. `tool_used` and `file_exists` are deterministic and free (for example "no Agent call" or "no migration file created"). `llm` graders are a judge model (Haiku by default) reading the run against a written rubric; a grader passes on 2 of 3 votes.
+- **Indicators** (`arm: with-only`) confirm that crew's machinery ran, such as "the architect was started" or "a work file was written". They are reported but not scored, so they can't inflate crew's score against plain Claude.
+- **Runs**: each case runs 3 times by default. The score is the mean, and a case passes when every scored grader passes.
+
+### Running the evals
+
+Run from the plugin folder. Every run is a real model call that costs money, so always set `--max-cost-usd`.
+
+```bash
+cd plugins/crew
+
+# Quick check: every crew case once
+claude plugin eval . --tag crew --runs 1 --ablation none \
+  --scaffold --trust-plugin --no-publish --max-cost-usd 5 \
+  --allow-tools Edit Write Bash
+
+# A single case
+claude plugin eval . --case debug-finds-root-cause --runs 1 --ablation none \
+  --scaffold --trust-plugin --no-publish --max-cost-usd 1 \
+  --allow-tools Edit Write Bash
+
+# Crew vs plain Claude Code on the same tasks (3 runs each by default)
+claude plugin eval . --tag crew --ablation none \
+  --scaffold --trust-plugin --no-publish --max-cost-usd 15 \
+  --allow-tools Edit Write Bash
+claude plugin eval . --tag control \
+  --scaffold --trust-plugin --no-publish --max-cost-usd 15 \
+  --allow-tools Edit Write Bash
+```
+
+To compare, put each crew case's score next to its control's **W/OUT** score, which is plain Claude Code. The control's **WITH** score shows crew installed but no command typed, so only the hooks and the agent descriptions are in play.
+
+| Flag | Why |
+|---|---|
+| `--scaffold` | Runs each case's `fixture.sh` to build its test repo. Off by default because it runs bash as you. |
+| `--trust-plugin` | Skips the first-run trust prompt, which scripts and CI can't answer. |
+| `--allow-tools Edit Write Bash` | The cases need these. Bash runs inside an OS sandbox. Keep this flag last, because it takes a list. |
+| `--ablation none` | Skips the no-plugin arm for crew cases. Without the plugin their slash command doesn't exist, so that arm says nothing; the controls provide the real baseline. |
+| `--runs N` | Default 3. Use 5 or more before trusting a pass rate. |
+| `--max-cost-usd` | Hard cap, checked before each run starts. With `-j N`, up to N runs already in flight can go over it. |
+| `-j N` | Runs N cases in parallel: faster, but the cap is less strict. |
+| `--no-publish` | Keeps the HTML report local. Without it, the report is also published to your claude.ai account. |
+| `--judge-model sonnet` | A stricter judge than the default Haiku. |
+| `--keep-temp` | Keeps each run's folder and trace for debugging. |
+
+Results go to `evals/results/<timestamp>/` (`report.html` and `aggregate-result.json`, both git-ignored). Add `--json <file>` for full per-run detail, including each grader's explanation.
+
+### First results (2026-12-22, one run per case, Opus main session)
+
+| Scenario | crew | Plain Claude Code |
+|---|---|---|
+| Typo fix | Pass · $0.20 · 14 s | not run |
+| Debug a wrong total | Pass · $0.21 · 28 s | Pass · $0.14 · 20 s |
+| Investigate session endings | Pass · $0.23 · 35 s | Pass · $0.14 · 22 s |
+| Review a change with an IDOR | Pass* · $0.61 · 54 s (two reviewers) | Pass · $0.16 · 19 s |
+| Plan a column rename | Fail · $1.83 · 7.8 min; re-run Fail · $1.95 · 10.9 min | Pass · $0.24 · 45 s |
+
+\* Judged afterwards with the same rubric and judge model, because the run hit its cost cap before grading.
+
+What this shows:
+- **crew does the job correctly**, with no regressions: right root cause, every code path, the security bug, and a trivial fix kept trivial.
+- **It does not yet show crew beating plain Claude Code.** These cases are small and fully specified, and a strong model solves them in one pass. crew's extras (independent reviewers, the verify gate, plans and reports on disk) should pay off on larger, messier work, which these cases don't model yet.
+- **The migration fails were in the hand-off, not the plan.** Both times the architect's `plan.md` covered everything the rubric asks for. The first approval message left out the files that change, uniqueness and rollback. After a skill fix, the re-run's message included those, but left out each step's gate ("every instance runs the previous release") and how the heavy steps avoid long locks. The skill now asks for both; this has not been re-run yet.
+- **Lane 2 is expensive by design.** The architect alone used 70k tokens and 6.5 minutes on Opus at high effort. Design is where crew spends deliberately: a good design matters more than cheap code, so token savings come from everywhere else.
+
+Two grader bugs were found and fixed on the way. The judge reads only the final reply, so a plan that lived in a file was invisible to it. And the migration rubric demanded one specific method, which wrongly failed plain Claude's equally safe alternative.
+
+**Adding a case:** copy a case folder and edit its `fixture.sh`, `prompt.md` and `graders/`. If it measures value, add a `control-` twin, then run `python3 -m unittest tests.test_evals` from the repo root.
+
+**macOS note:** inside the eval sandbox, plain `git` resolves to the Xcode stub `/usr/bin/git`, which can't run there. crew's own hooks and scripts find a working git, but git commands Claude types itself fail during evals. This affects crew and control runs equally, and Linux CI doesn't have the problem.
+
 ## Developing the plugin
 
 ```bash
-python3 -m unittest discover -s tests     # hook, gate, guard and detection tests (repo root)
+python3 -m unittest discover -s tests     # hooks, gate, guard, detection, eval-suite structure (repo root)
 claude plugin validate plugins/crew       # manifest, agents, skills, hooks
-claude plugin eval plugins/crew           # behaviour evals; real model calls, so it costs money
 ```
 
-Evals live in `plugins/crew/evals/`. Each case runs with and without the plugin, so the report shows the plugin's effect. The two starter cases check that trivial requests stay in lane 0 with no agents, and that `/crew:review` catches a planted authorisation bug. Add a case whenever you change a prompt. Cases that grant `Bash` need an OS sandbox for the eval runner, so run them on Linux CI if they are refused locally.
+Behaviour evals are covered in [Evals](#evals-does-it-actually-help). Add or update a case whenever you change a skill or agent prompt.
 
 Layout:
 
@@ -388,7 +479,7 @@ plugins/crew/
 ├── hooks/        hooks.json, run.sh, session_start.py, guard.py, stop_gate.py
 ├── bin/          crew-verify, crew-detect  (on Claude's PATH while enabled)
 ├── lib/          crewlib.py                (shared by hooks and bin)
-└── evals/        claude plugin eval cases
+└── evals/        crew cases and their plain-Claude control twins
 ```
 
 Known limits in v0.1:
