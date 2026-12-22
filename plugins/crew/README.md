@@ -443,14 +443,14 @@ Results go to `evals/results/<timestamp>/` (`report.html` and `aggregate-result.
 | Debug a wrong total | Pass · $0.21 · 28 s | Pass · $0.14 · 20 s |
 | Investigate session endings | Pass · $0.23 · 35 s | Pass · $0.14 · 22 s |
 | Review a change with an IDOR | Pass* · $0.61 · 54 s (two reviewers) | Pass · $0.16 · 19 s |
-| Plan a column rename | Fail · $1.83 · 7.8 min | Pass · $0.24 · 45 s |
+| Plan a column rename | Fail · $1.83 · 7.8 min; re-run Fail · $1.95 · 10.9 min | Pass · $0.24 · 45 s |
 
 \* Judged afterwards with the same rubric and judge model, because the run hit its cost cap before grading.
 
 What this shows:
 - **crew does the job correctly**, with no regressions: right root cause, every code path, the security bug, and a trivial fix kept trivial.
 - **It does not yet show crew beating plain Claude Code.** These cases are small and fully specified, and a strong model solves them in one pass. crew's extras (independent reviewers, the verify gate, plans and reports on disk) should pay off on larger, messier work, which these cases don't model yet.
-- **The migration fail was in the hand-off, not the plan.** The architect's `plan.md` covered everything, but the approval message didn't name the files that change, uniqueness or rollback. The skill now requires all three; this has not been re-run yet.
+- **The migration fails were in the hand-off, not the plan.** Both times the architect's `plan.md` covered everything the rubric asks for. The first approval message left out the files that change, uniqueness and rollback. After a skill fix, the re-run's message included those, but left out each step's gate ("every instance runs the previous release") and how the heavy steps avoid long locks. The skill now asks for both; this has not been re-run yet.
 - **Lane 2 is expensive by design.** The architect alone used 70k tokens and 6.5 minutes on Opus at high effort. Design is where crew spends deliberately: a good design matters more than cheap code, so token savings come from everywhere else.
 
 Two grader bugs were found and fixed on the way. The judge reads only the final reply, so a plan that lived in a file was invisible to it. And the migration rubric demanded one specific method, which wrongly failed plain Claude's equally safe alternative.
