@@ -1,5 +1,5 @@
 """SessionStart: record the working tree this session started from (so the verify
-gate only counts changes made in the session), and list unfinished crew work items.
+gate does not count changes that were already there), and list unfinished crew work items.
 Prints nothing at all when there is no unfinished work."""
 
 import re

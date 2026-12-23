@@ -370,6 +370,52 @@ def load_baseline(root, session_id):
         return None
 
 
+
+def note_edit(root, session_id, rel=None):
+    """Record that this session is about to change `rel` in this repo, or, with rel None,
+    run a shell command that may change any file. The first record also saves the
+    baseline if session start did not (the session began in another directory)."""
+    d = state_dir(root)
+    if not d:
+        return
+    sd = d / "sessions"
+    sd.mkdir(exist_ok=True)
+    f = sd / (_safe(session_id) + ".json")
+    try:
+        data = json.loads(f.read_text())
+    except Exception:
+        data = {}
+    changed = False
+    if not data.get("tree"):
+        tree = worktree_tree(root)
+        if not tree:
+            return
+        data.update(tree=tree, t=int(time.time()))
+        changed = True
+    if rel is None:
+        if not data.get("shell"):
+            data["shell"] = changed = True
+    elif rel not in data.setdefault("edited", []):
+        data["edited"].append(rel)
+        changed = True
+    if changed:
+        _atomic_write(f, json.dumps(data))
+
+
+def session_edits(root, session_id):
+    """(set of edited paths, ran a file-changing shell command), or None if this
+    session has not changed anything in this repo."""
+    d = state_dir(root)
+    if not d:
+        return None
+    try:
+        data = json.loads((d / "sessions" / (_safe(session_id) + ".json")).read_text())
+    except Exception:
+        return None
+    edited, shell = set(data.get("edited") or []), bool(data.get("shell"))
+    return (edited, shell) if edited or shell else None
+
+
 def _cleanup(directory, days):
     cutoff = time.time() - days * 86400
     try:
