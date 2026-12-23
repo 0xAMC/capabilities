@@ -2,5 +2,5 @@
 type: tool_used
 arm: with-only
 tool: Agent
-input_match: 'principal-reviewer'
+input_match: 'Mode: design'
 ---

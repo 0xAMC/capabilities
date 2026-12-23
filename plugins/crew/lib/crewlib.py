@@ -15,18 +15,11 @@ import time
 from pathlib import Path
 
 PLUGIN_NAME = "crew"
-ROLES = (
-    "architect",
-    "developer",
-    "qa-engineer",
-    "security-reviewer",
-    "principal-reviewer",
-    "release-engineer",
-)
-REVIEW_ROLES = ("qa-engineer", "security-reviewer", "principal-reviewer")
-REPORT_ROLES = ("architect",) + REVIEW_ROLES + ("release-engineer",)
-GATED_ROLES = ("developer",)
-READ_ONLY_BASH_ROLES = ("architect", "security-reviewer", "principal-reviewer", "release-engineer")
+ROLES = ("reviewer",)
+REVIEW_ROLES = ("reviewer",)
+REPORT_ROLES = REVIEW_ROLES
+GATED_ROLES = ()
+READ_ONLY_BASH_ROLES = ("reviewer",)
 VERDICTS = ("APPROVE", "APPROVE_WITH_CONDITIONS", "CHANGES_REQUESTED", "BLOCKED")
 
 DOC_EXTS = {
@@ -59,7 +52,7 @@ def emit(obj):
 
 
 def role_of(agent_type):
-    """'crew:principal-reviewer' -> 'principal-reviewer'. None for anything not ours."""
+    """'crew:reviewer' -> 'reviewer'. None for anything not ours."""
     if not agent_type:
         return None
     s = str(agent_type)
@@ -471,12 +464,27 @@ def load_config(root):
         return {}
 
 
+def building(root):
+    """True while a /crew:build or a review fix round is under way in this repo."""
+    work = Path(root) / ".crew" / "work"
+    if not work.is_dir():
+        return False
+    for ledger in work.glob("*/ledger.md"):
+        try:
+            head = ledger.read_text(errors="replace")[:2000]
+        except OSError:
+            continue
+        if re.search(r"(?mi)^status:\s*(building|fixing)\b", head):
+            return True
+    return False
+
+
 def gate_opted_in(root):
     """The gate on your own session runs only in repos set up for crew (a
-    .crew/config.json, as /crew:bootstrap writes) or when CREW_STOP_GATE is set.
-    crew's developer agents are gated everywhere."""
+    .crew/config.json, as /crew:bootstrap writes), while a crew build is under
+    way, or when CREW_STOP_GATE is set."""
     env = (os.environ.get("CREW_STOP_GATE") or "").lower()
-    return env in ("block", "warn") or (Path(root) / ".crew" / "config.json").is_file()
+    return env in ("block", "warn") or (Path(root) / ".crew" / "config.json").is_file() or building(root)
 
 
 def gate_mode(root, config=None):

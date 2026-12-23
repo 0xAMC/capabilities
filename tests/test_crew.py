@@ -253,14 +253,11 @@ class GateTest(Repo):
         self.assertIn("error: it broke", text)
         self.assertEqual(hook("stop_gate", self.payload())["decision"], "block")
 
-    def test_subagent_developer_gated_other_agents_not(self):
+    def test_subagents_are_not_verify_gated(self):
         self.start()
-        self.edit("app.py", "x = 6\n", agent_type="crew:developer", agent_id="a1")
-        dev = self.payload(hook_event_name="SubagentStop", agent_type="crew:developer", agent_id="a1", last_assistant_message="done")
-        self.assertEqual(hook("stop_gate", dev)["decision"], "block")
+        self.edit("app.py", "x = 6\n")
         other = self.payload(hook_event_name="SubagentStop", agent_type="Explore", agent_id="a2")
         self.assertEqual(hook("stop_gate", other), "")
-
 
     def test_main_session_gated_only_in_crew_repos(self):
         # regression: the gate ran in a repo that was never set up for crew
@@ -272,9 +269,21 @@ class GateTest(Repo):
         self.edit("app.py", "x = 30\n")
         self.assertEqual(hook("stop_gate", self.payload()), "")
         self.assertEqual(hook("stop_gate", self.payload(), env={"CREW_STOP_GATE": "block"})["decision"], "block")
-        self.edit("app.py", "x = 31\n", agent_type="crew:developer", agent_id="a1")
-        dev = self.payload(hook_event_name="SubagentStop", agent_type="crew:developer", agent_id="a1", last_assistant_message="done")
-        self.assertEqual(hook("stop_gate", dev)["decision"], "block")
+
+    def test_build_in_progress_turns_the_gate_on(self):
+        (self.dir / ".crew" / "config.json").unlink()
+        (self.dir / "Makefile").write_text("verify:\n\ttrue\n")
+        git(self.dir, "add", "-A")
+        git(self.dir, "commit", "-qm", "no crew config")
+        self.start()
+        self.edit("app.py", "x = 32\n")
+        self.assertEqual(hook("stop_gate", self.payload()), "")
+        work = self.dir / ".crew" / "work" / "feature"
+        work.mkdir(parents=True)
+        (work / "ledger.md").write_text("# feature\nstatus: building\n")
+        self.assertEqual(hook("stop_gate", self.payload())["decision"], "block")
+        (work / "ledger.md").write_text("# feature\nstatus: built\n")
+        self.assertEqual(hook("stop_gate", self.payload()), "")
 
     def test_other_sessions_changes_do_not_block(self):
         # regression: a session that only read a repo was blocked by another session's work there
@@ -318,7 +327,7 @@ class ReportCheckTest(Repo):
                                   "last_assistant_message": msg})
 
     def test_reviewer_needs_report_and_verdict(self):
-        out = self.sub("principal-reviewer", "looks fine")
+        out = self.sub("reviewer", "looks fine")
         self.assertEqual(out["decision"], "block")
         self.assertIn("REPORT", out["reason"])
         self.assertIn("VERDICT", out["reason"])
@@ -326,36 +335,25 @@ class ReportCheckTest(Repo):
     def test_reviewer_ok(self):
         p = self.dir / ".crew" / "work" / "w" / "reviews"
         p.mkdir(parents=True)
-        (p / "principal.md").write_text("x")
-        out = self.sub("principal-reviewer", "Summary.\n**REPORT:** .crew/work/w/reviews/principal.md\nVERDICT: APPROVE_WITH_CONDITIONS")
+        (p / "code.md").write_text("x")
+        out = self.sub("reviewer", "Summary.\n**REPORT:** .crew/work/w/reviews/code.md\nVERDICT: APPROVE_WITH_CONDITIONS")
         self.assertEqual(out, "")
 
     def test_missing_file_blocks(self):
-        out = self.sub("security-reviewer", "REPORT: .crew/work/w/nope.md\nVERDICT: APPROVE")
+        out = self.sub("reviewer", "REPORT: .crew/work/w/nope.md\nVERDICT: APPROVE")
         self.assertIn("was not found", out["reason"])
 
     def test_no_loop(self):
-        self.assertEqual(self.sub("principal-reviewer", "nothing", active=True), "")
-
-    def test_architect_needs_report_not_verdict(self):
-        p = self.dir / ".crew" / "work" / "w"
-        p.mkdir(parents=True)
-        (p / "plan.md").write_text("x")
-        self.assertEqual(self.sub("architect", "REPORT: .crew/work/w/plan.md"), "")
+        self.assertEqual(self.sub("reviewer", "nothing", active=True), "")
 
 
 class GuardTest(unittest.TestCase):
     def test_write_scope(self):
-        self.assertTrue(guard.write_allowed("qa-engineer", "tests/test_api.py"))
-        self.assertTrue(guard.write_allowed("qa-engineer", "src/test/java/a/FooTest.java"))
-        self.assertTrue(guard.write_allowed("qa-engineer", "web/src/api.test.ts"))
-        self.assertFalse(guard.write_allowed("qa-engineer", "src/api.py"))
-        self.assertTrue(guard.write_allowed("principal-reviewer", ".crew/work/x/reviews/principal.md"))
-        self.assertTrue(guard.write_allowed("principal-reviewer", ".claude/agent-memory/principal-reviewer/MEMORY.md"))
-        self.assertFalse(guard.write_allowed("principal-reviewer", "src/main.rs"))
-        self.assertFalse(guard.write_allowed("security-reviewer", "docs/x.md"))
-        self.assertTrue(guard.write_allowed("architect", "docs/adr/0003-queue.md"))
-        self.assertTrue(guard.write_allowed("release-engineer", "CHANGELOG.md"))
+        self.assertTrue(guard.write_allowed("reviewer", ".crew/work/x/reviews/code.md"))
+        self.assertTrue(guard.write_allowed("reviewer", ".claude/agent-memory/reviewer/MEMORY.md"))
+        self.assertFalse(guard.write_allowed("reviewer", "src/main.rs"))
+        self.assertFalse(guard.write_allowed("reviewer", "docs/x.md"))
+        self.assertFalse(guard.write_allowed("reviewer", "tests/test_api.py"))
 
     def test_mutating(self):
         for c in ("git commit -m x", "rm -f a", "sed -i '' s/a/b/ f", "echo x > out.txt", "cargo fmt",
@@ -381,10 +379,10 @@ class GuardTest(unittest.TestCase):
         d = Path(tempfile.mkdtemp())
         try:
             git(d, "init", "-q")
-            out = hook("guard", {"tool_name": "Write", "agent_type": "crew:principal-reviewer", "cwd": str(d),
+            out = hook("guard", {"tool_name": "Write", "agent_type": "crew:reviewer", "cwd": str(d),
                                  "tool_input": {"file_path": str(d / "src" / "a.py")}})
             self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
-            out = hook("guard", {"tool_name": "Write", "agent_type": "crew:developer", "cwd": str(d),
+            out = hook("guard", {"tool_name": "Write", "cwd": str(d),
                                  "tool_input": {"file_path": str(d / "src" / "a.py")}})
             self.assertEqual(out, "")
             out = hook("guard", {"tool_name": "Bash", "cwd": str(d), "tool_input": {"command": "git push --force"}})

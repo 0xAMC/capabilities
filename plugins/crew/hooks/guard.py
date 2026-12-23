@@ -1,9 +1,8 @@
 """PreToolUse guard.
 
-1. Write scope: each crew agent may write only where its role allows (reviewers write
-   only their reports). The developer and your own session are not restricted.
-2. Read-only shell: reviewers and the architect cannot run commands that change
-   files or git state.
+1. Write scope: the crew reviewer writes only its report under .crew/ and its memory.
+   Your own session is not restricted.
+2. Read-only shell: the reviewer cannot run commands that change files or git state.
 Edits are also recorded for the verify gate: the files this session writes, or the
 fact that it ran a shell command that changes files.
 
@@ -24,42 +23,15 @@ import crewlib as E  # noqa: E402
 
 WRITE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 
-TEST_DIRS = {
-    "test", "tests", "__tests__", "spec", "specs", "e2e", "it", "integration-tests",
-    "integration_tests", "testdata", "test-data", "fixtures", "__snapshots__", "__mocks__", "testing",
-}
-TEST_FILE = re.compile(
-    r"(^test_.*\.py$|_test\.(py|go|rs|ts|js)$|\.(test|spec)\.[cm]?[jt]sx?$|^conftest\.py$"
-    r"|(Test|Tests|IT|TestCase)\.(java|kt)$|_spec\.rb$|^vitest\.config\.|^jest\.config\.|^playwright\.config\.)"
-)
-
-
-def is_test_path(rel):
-    parts = rel.split("/")
-    return any(p in TEST_DIRS for p in parts[:-1]) or bool(TEST_FILE.search(parts[-1]))
-
-
 def write_allowed(role, rel):
     if rel.startswith(".crew/"):
         return True
-    if role == "architect":
-        return rel.startswith(("docs/", "doc/", "adr/", "architecture/"))
-    if role == "qa-engineer":
-        return is_test_path(rel)
-    if role == "principal-reviewer":
+    if role == "reviewer":
         return "/.claude/agent-memory" in "/" + rel
-    if role == "release-engineer":
-        return Path(rel).name.upper().startswith(("CHANGELOG", "RELEASE")) or rel.startswith(("docs/", "doc/"))
     return False
 
 
-SCOPE_TEXT = {
-    "architect": ".crew/ and docs/ (design, plan, ADRs)",
-    "qa-engineer": ".crew/ and test files",
-    "security-reviewer": ".crew/ (your report)",
-    "principal-reviewer": ".crew/ (your report) and your agent memory",
-    "release-engineer": ".crew/, CHANGELOG and docs/",
-}
+SCOPE_TEXT = {"reviewer": ".crew/ (your report) and your agent memory"}
 
 
 def strip_quoted(cmd):
@@ -179,7 +151,7 @@ def main():
 
     if tool in WRITE_TOOLS:
         path = ti.get("file_path") or ti.get("notebook_path") or ""
-        if role is not None and role != "developer":
+        if role is not None:
             rel = rel_to(path, root)
             if rel is None or not write_allowed(role, rel):
                 decision("deny", "crew guard: %s may only write to %s. Put the change you want in your report instead." % (role, SCOPE_TEXT.get(role, ".crew/")))

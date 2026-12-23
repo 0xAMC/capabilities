@@ -42,7 +42,7 @@ def main():
         E.save_baseline(root, sid, E.worktree_tree(root))
     items = unfinished(root)
     if items:
-        lines = ["crew: unfinished work in this repo (resume with /crew:deliver resume <slug>):"]
+        lines = ["crew: unfinished work in this repo (continue with /crew:deliver resume <slug>, or the step it is at: /crew:design, /crew:build, /crew:review):"]
         lines += ["- %s: lane %s, %s" % (slug, lane, st) for _, slug, st, lane in items]
         print("\n".join(lines))
 

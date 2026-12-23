@@ -15,6 +15,7 @@ PAIRS = {
     "control-debug-root-cause": "debug-finds-root-cause",
     "control-investigate-paths": "investigate-finds-all-paths",
     "control-plan-migration": "deliver-plans-safe-migration",
+    "control-follows-project-rules": "deliver-follows-project-rules",
 }
 PROMPT_KEYS = {"name", "tags", "plugins", "runs", "model", "max_turns", "timeout_seconds",
                "allowed_tools", "disallowed_tools", "env"}
