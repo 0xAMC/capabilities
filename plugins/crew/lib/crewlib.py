@@ -454,6 +454,14 @@ def load_config(root):
         return {}
 
 
+def gate_opted_in(root):
+    """The gate on your own session runs only in repos set up for crew (a
+    .crew/config.json, as /crew:bootstrap writes) or when CREW_STOP_GATE is set.
+    crew's developer agents are gated everywhere."""
+    env = (os.environ.get("CREW_STOP_GATE") or "").lower()
+    return env in ("block", "warn") or (Path(root) / ".crew" / "config.json").is_file()
+
+
 def gate_mode(root, config=None):
     config = load_config(root) if config is None else config
     mode = os.environ.get("CREW_STOP_GATE") or config.get("stopGate") or "block"
@@ -506,8 +514,6 @@ def _detect_rust(d, rel):
     cargo = _read(d / "Cargo.toml")
     if not cargo or not _which("cargo"):
         return None
-    m = re.search(r'(?m)^\s*edition\s*=\s*"(\d{4})"', cargo)
-    edition = m.group(1) if m else "2021"
     fast = [
         _step("clippy", "cargo clippy --workspace --all-targets -- -D warnings", rel),
         _step("test", "cargo test --workspace", rel),
@@ -519,12 +525,47 @@ def _detect_rust(d, rel):
         sec.append(_step("cargo-deny", "cargo deny check", rel))
     fmt = None
     if _which("rustfmt"):
-        fmt = {
-            "exts": [".rs"],
-            "check": "rustfmt --check --edition %s" % edition,
-            "fix": "rustfmt --edition %s" % edition,
-        }
+        fmt = {"exts": [".rs"], "check": "rustfmt --check", "fix": "rustfmt", "rust": True}
     return {"lang": "rust", "fast": fast, "full": list(fast), "security": sec, "format": fmt}
+
+
+
+def _toml_section(text, name):
+    m = re.search(r"(?ms)^\s*\[%s\]\s*$(.*?)(?=^\s*\[|\Z)" % re.escape(name), text)
+    return m.group(1) if m else None
+
+
+def rust_edition(path, stop):
+    """The edition rustfmt must use for a .rs file, as cargo would: from the nearest
+    Cargo.toml with a [package], following `edition.workspace = true` up to the
+    workspace root; 2015 when the package names none. None when a rustfmt.toml
+    sets it (rustfmt reads that itself) or no package is found."""
+    stop = Path(stop).resolve()
+    d = Path(path).resolve().parent
+    package = None
+    while True:
+        for name in ("rustfmt.toml", ".rustfmt.toml"):
+            if re.search(r"(?m)^\s*(?:style_)?edition\s*=", _read(d / name) or ""):
+                return None
+        text = _read(d / "Cargo.toml")
+        if text:
+            if package is None:
+                pkg = _toml_section(text, "package")
+                if pkg is not None:
+                    m = re.search(r'(?m)^\s*edition\s*=\s*"(\d{4})"', pkg)
+                    if m:
+                        return m.group(1)
+                    if not re.search(r"(?m)^\s*edition(?:\.workspace\s*=\s*true|\s*=\s*\{[^}]*workspace\s*=\s*true)", pkg):
+                        return "2015"
+                    package = d
+            if package is not None:
+                ws = _toml_section(text, "workspace.package")
+                m = re.search(r'(?m)^\s*edition\s*=\s*"(\d{4})"', ws or "")
+                if m:
+                    return m.group(1)
+        if d == stop or d == d.parent:
+            return None
+        d = d.parent
 
 
 def _py_tool(d, name, prefix, manifest_text):

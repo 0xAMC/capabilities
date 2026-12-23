@@ -7,6 +7,8 @@ another session working in the same repo never blocks this one; after a shell
 command that may change any file, every change since the baseline counts. At most once per turn: when Claude is already continuing
 because of a stop hook (stop_hook_active), it is let through with a notice, so the
 gate cannot loop. Docs, caches, logs and build output never count as code changes.
+Your own session is gated only in repos set up for crew (.crew/config.json) or when
+CREW_STOP_GATE is set; crew's developer agents are gated everywhere.
 Mode: CREW_STOP_GATE or "stopGate" in .crew/config.json: block (default) | warn | off.
 
 Handoff check (architect, reviewers, release engineer): the final message must
@@ -21,9 +23,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import crewlib as E  # noqa: E402
 
 
-def gate(data):
+def gate(data, subagent=False):
     root = E.repo_root(data.get("cwd"))
-    if not root:
+    if not root or not (subagent or E.gate_opted_in(root)):
         return False
     config = E.load_config(root)
     mode = E.gate_mode(root, config)
@@ -93,7 +95,7 @@ def main():
     event = data.get("hook_event_name") or "Stop"
     if event == "SubagentStop":
         role = E.role_of(data.get("agent_type"))
-        if role in E.GATED_ROLES and gate(data):
+        if role in E.GATED_ROLES and gate(data, subagent=True):
             return
         if role in E.REPORT_ROLES:
             report_check(data, role)

@@ -223,6 +223,20 @@ class GateTest(Repo):
         self.assertEqual(hook("stop_gate", other), "")
 
 
+    def test_main_session_gated_only_in_crew_repos(self):
+        # regression: the gate ran in a repo that was never set up for crew
+        (self.dir / ".crew" / "config.json").unlink()
+        (self.dir / "Makefile").write_text("verify:\n\ttrue\n")  # checks exist, but no crew setup
+        git(self.dir, "add", "-A")
+        git(self.dir, "commit", "-qm", "no crew config")
+        self.start()
+        self.edit("app.py", "x = 30\n")
+        self.assertEqual(hook("stop_gate", self.payload()), "")
+        self.assertEqual(hook("stop_gate", self.payload(), env={"CREW_STOP_GATE": "block"})["decision"], "block")
+        self.edit("app.py", "x = 31\n", agent_type="crew:developer", agent_id="a1")
+        dev = self.payload(hook_event_name="SubagentStop", agent_type="crew:developer", agent_id="a1", last_assistant_message="done")
+        self.assertEqual(hook("stop_gate", dev)["decision"], "block")
+
     def test_other_sessions_changes_do_not_block(self):
         # regression: a session that only read a repo was blocked by another session's work there
         self.start()
@@ -376,8 +390,34 @@ class DetectTest(unittest.TestCase):
         if shutil.which("npm"):
             self.assertIn(("typescript", "ui"), langs)
             self.assertTrue(any(s["cwd"] == "ui" and s["name"] == "ui:lint" for s in d["steps"]["fast"]))
-        fmt = d["format"][0]
-        self.assertIn("--edition 2024", fmt["check"])
+        self.assertTrue(d["format"][0].get("rust"))
+        self.assertEqual(E.rust_edition(self.dir / "src" / "main.rs", self.dir), "2024")
+
+    def test_rust_edition_per_file(self):
+        # regression: a workspace root without [package] made crew format 2024 code as 2021
+        w = self.dir
+        (w / "Cargo.toml").write_text('[workspace]\nmembers = ["a", "b", "c"]\n\n[workspace.package]\nedition = "2024"\n')
+        for name, line in (("a", "edition.workspace = true"), ("b", 'edition = "2021"'), ("c", "")):
+            (w / name / "src").mkdir(parents=True)
+            (w / name / "Cargo.toml").write_text('[package]\nname = "%s"\nversion = "0.1.0"\n%s\n\n[dependencies]\nx = { workspace = true }\n' % (name, line))
+        self.assertEqual(E.rust_edition(w / "a" / "src" / "lib.rs", w), "2024")
+        self.assertEqual(E.rust_edition(w / "b" / "src" / "lib.rs", w), "2021")
+        self.assertEqual(E.rust_edition(w / "c" / "src" / "lib.rs", w), "2015")
+        (w / "a" / "rustfmt.toml").write_text('edition = "2024"\n')
+        self.assertIsNone(E.rust_edition(w / "a" / "src" / "lib.rs", w))
+
+    def test_format_steps_group_by_edition(self):
+        if not shutil.which("cargo") or not shutil.which("rustfmt"):
+            self.skipTest("cargo and rustfmt not installed")
+        w = self.dir
+        (w / "Cargo.toml").write_text('[workspace]\nmembers = ["a", "b"]\n\n[workspace.package]\nedition = "2024"\n')
+        for name, line in (("a", "edition.workspace = true"), ("b", 'edition = "2021"')):
+            (w / name / "src").mkdir(parents=True)
+            (w / name / "Cargo.toml").write_text('[package]\nname = "%s"\nversion = "0.1.0"\n%s\n' % (name, line))
+            (w / name / "src" / "lib.rs").write_text("pub fn f() {}\n")
+        out = subprocess.run([str(PLUGIN / "bin" / "crew-verify"), "--list"], cwd=str(w), stdout=subprocess.PIPE).stdout.decode()
+        self.assertIn("rustfmt --check --edition 2024 a/src/lib.rs", out)
+        self.assertIn("rustfmt --check --edition 2021 b/src/lib.rs", out)
 
     def test_condense_keeps_errors(self):
         text = "\n".join(["noise %d" % i for i in range(200)] + ["error[E0308]: mismatched types", "  --> src/a.rs:3:5"] + ["tail %d" % i for i in range(3)])
