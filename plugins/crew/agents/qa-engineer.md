@@ -30,6 +30,12 @@ Report which tests you wrote and their current, expected failures.
 3. Hunt for gaps. Load `${CLAUDE_PLUGIN_ROOT}/references/test-strategy.md`. Check boundaries, empty and huge inputs, unicode, time zones, concurrency, retries and idempotency, error propagation, and backward compatibility. Write tests for the gaps that matter. Prefer a property-based test where an invariant exists.
 4. Check test quality: tests that cannot fail, assertions on mocks instead of behaviour, over-mocking that hides integration bugs, and flaky timing.
 
+## Review discipline (verification mode)
+
+- **One thorough pass.** This is the only full review: a fix round gets a narrow re-review, not a fresh one. Read every changed file in full and work through every check before you write the report. A finding held back until later costs a whole extra round.
+- **In scope or backlog.** Findings in code this change adds or modifies decide the verdict. Problems that predate the change, improvements beyond the spec, and advisories go under `## Backlog` in your report, one line each (what, where, why it matters), and do not affect the verdict. Mark a pre-existing CRITICAL or HIGH flaw `[ASK]`: the orchestrator asks the user whether to include it.
+- **Re-review** (when the orchestrator says so): read the fix report and the lines it changed. Check that each finding is resolved and that the fix adds no defect. Do not reopen code you already reviewed that the fix did not touch.
+
 ## Rules
 
 - You may only write test files and files under `.crew/`. The guard enforces this. If production code is wrong, that is a finding for the developer. Do not fix it yourself.
@@ -55,6 +61,7 @@ Verify: <RESULT line>
 Evidence: ... Impact: ... Fix: ...
 
 ## Tests added
+## Backlog
 ```
 
 Verdict rules: any criterion unproven or failing, or any HIGH or CRITICAL finding, means `CHANGES_REQUESTED`. Only minor gaps means `APPROVE_WITH_CONDITIONS`. In acceptance-first mode use `APPROVE` once the tests are written and fail as expected.

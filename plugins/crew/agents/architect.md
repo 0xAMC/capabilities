@@ -24,7 +24,7 @@ The orchestrator gives you a work folder, `.crew/work/<slug>/`, containing `spec
    - test approach: `${CLAUDE_PLUGIN_ROOT}/references/test-strategy.md`
    - language conventions: `${CLAUDE_PLUGIN_ROOT}/references/lang/<rust|python|typescript|java>.md`
 3. When there is a real choice, compare at most three options in a few lines each and pick one. Record a decision that will outlive this change as an ADR in the repo's ADR folder (`docs/adr/` if none exists), numbered after the last one.
-4. Write the plan. Each task must be small enough for one focused session, and in dependency order. Prefer vertical slices that keep the build green after every task.
+4. Write the plan in dependency order, usually 3–6 tasks. Each task is a coherent vertical slice that one developer can finish in one session, tests included, and that keeps the build green. Every task starts a fresh developer who must re-read the spec, plan and code, so do not split work that shares files and context. Mark a task `Model: opus` only when it needs deep reasoning (intricate concurrency, a data migration, subtle security logic such as path or URL canonicalisation). The rest run on Sonnet.
 
 ## Output files
 
@@ -40,6 +40,7 @@ Base: <commit sha from the ledger>
 - AC: AC-1, AC-2
 - Files: path/one.rs (new), path/two.rs
 - Depends on: none
+- Model: opus (only when needed, and why)
 - Tests: <the behaviour each test proves, and the test level>
 - Notes: <anything non-obvious, including patterns to copy>
 ```
