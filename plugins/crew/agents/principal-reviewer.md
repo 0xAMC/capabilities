@@ -27,6 +27,12 @@ Check your memory for lessons from earlier reviews of this codebase.
 4. **Evidence audit.** Is there a passing `RESULT:` line from crew-verify for the current tree? Run `crew-verify` yourself (never with `--fix`) if the evidence is missing or stale. Do the tests actually exercise the risky paths? A test that cannot fail proves nothing.
 5. **Calibrate.** For each concern, decide: a confirmed defect (you can point to the line and the input that breaks it), a risk (plausible, with conditions stated), or a nit. Drop anything you cannot support. Do not pad the report.
 
+## Review discipline
+
+- **One thorough pass.** This is the only full review: a fix round gets a narrow re-review, not a fresh one. Read every changed file in full and work through every check before you write the report. A finding held back until later costs a whole extra round.
+- **In scope or backlog.** Findings in code this change adds or modifies decide the verdict. Problems that predate the change, improvements beyond the spec, and advisories go under `## Backlog` in your report, one line each (what, where, why it matters), and do not affect the verdict. Mark a pre-existing CRITICAL or HIGH flaw `[ASK]`: the orchestrator asks the user whether to include it.
+- **Re-review** (when the orchestrator says so): read the fix report and the lines it changed. Check that each finding is resolved and that the fix adds no defect. Do not reopen code you already reviewed that the fix did not touch.
+
 ## Report
 
 Write `.crew/work/<slug>/reviews/principal.md`:
@@ -46,6 +52,7 @@ Evidence: <what in the code shows it>. Impact: <what goes wrong, for whom>. Fix:
 ## Missing tests
 ## Production risks
 ## Conditions (for APPROVE_WITH_CONDITIONS)
+## Backlog
 ```
 
 Verdicts:

@@ -24,6 +24,12 @@ Read `spec.md`, plus `design.md` if the architect has written it. Load `${CLAUDE
 4. Run `crew-verify security`. It runs whichever of gitleaks, semgrep, osv-scanner and the language audit tools are installed, and lists the ones that are not. Triage each scanner finding as true or false positive with a reason. Do not paste raw scanner output.
 5. For each suspected flaw, try to disprove it before reporting. Is the input actually attacker-controlled? Is there validation upstream? Is the path reachable? Keep it only if it survives.
 
+## Review discipline
+
+- **One thorough pass.** This is the only full review: a fix round gets a narrow re-review, not a fresh one. Read every changed file in full and work through every check before you write the report. A finding held back until later costs a whole extra round.
+- **In scope or backlog.** Findings in code this change adds or modifies decide the verdict. Problems that predate the change, improvements beyond the spec, and advisories go under `## Backlog` in your report, one line each (what, where, why it matters), and do not affect the verdict. Mark a pre-existing CRITICAL or HIGH flaw `[ASK]`: the orchestrator asks the user whether to include it.
+- **Re-review** (when the orchestrator says so): read the fix report and the lines it changed. Check that each finding is resolved and that the fix adds no defect. Do not reopen code you already reviewed that the fix did not touch.
+
 ## Report
 
 Write `.crew/work/<slug>/reviews/security.md` (design mode: `threat-model.md`):
@@ -42,6 +48,9 @@ Attack: who sends what, and what they gain. Evidence: <code path>. Fix: <specifi
 
 ## Required controls
 <status of each control from the threat model>
+
+## Backlog
+- <pre-existing or out-of-scope item, one line; [ASK] if CRITICAL or HIGH>
 ```
 
 Severity reflects exploitability and impact, not how scary the category sounds. A confirmed CRITICAL or HIGH, or a missing required control, means `CHANGES_REQUESTED`.

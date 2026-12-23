@@ -45,6 +45,8 @@ When unsure between two lanes, choose the higher one.
 
 Write `spec.md`: problem, scope, non-goals, constraints, and acceptance criteria as `AC-1…AC-n`. Each criterion must be observable and testable, and must include unhappy paths.
 
+**Split large requests (lane 2).** If the request bundles parts that could ship separately, or the spec passes about 15 acceptance criteria, propose splitting it into separate deliveries (one slug each, in a recommended order) before designing. Keep it as one only if the user prefers.
+
 Ask the user only questions whose answers change what gets built. Batch up to four in one AskUserQuestion call, each with a recommended default. Lane 1: ask only if the request is genuinely ambiguous. Lane 2: interview until scope, failure behaviour and compatibility expectations are unambiguous. For a deeper interview, suggest `/crew:grill`. If the user says "use your judgment", decide, record a Ruling, and move on.
 
 ## 3. Design (lane 2; lane 1 writes its own short plan)
@@ -56,8 +58,8 @@ Ask the user only questions whose answers change what gets built. Batch up to fo
 ## 4. Implement
 
 1. **Acceptance tests first (lane 2):** start `qa-engineer` with "Mode: acceptance-first. Work folder: .crew/work/<slug>." It writes failing tests for the acceptance criteria.
-2. **Tasks, in plan order, one developer at a time** in this checkout. Prompt: "Work folder: .crew/work/<slug>. Implement task T<n>. Base: <sha>." Add "The acceptance tests in <files> must pass when all tasks are done" for lane 2.
-   - Model: the developer defaults to Sonnet. Pass `model: "opus"` for tasks involving concurrency, migrations, security-sensitive logic or cross-module redesign, and for any second fix round.
+2. **Tasks, in plan order, one developer at a time** in this checkout. Give one developer up to three consecutive tasks that share files or context, so it reads the code once. Prompt: "Work folder: .crew/work/<slug>. Implement tasks T<n>[, T<m>]. Base: <sha>." Add "The acceptance tests in <files> must pass when all tasks are done" for lane 2.
+   - Model: the developer runs on Sonnet. Pass `model: "opus"` only for a group that contains a task the plan marks `Model: opus`.
    - `STATUS: NEEDS_CONTEXT` or `BLOCKED`: answer from the spec or the codebase if you can, otherwise ask the user. Then start a fresh developer with the answer.
    - Run tasks in parallel only if the user asks, and only for tasks with disjoint files and no dependencies. Use `isolation: "worktree"`. Worktrees branch from the default branch and do not contain `.crew/work/`, so put the full task text in the prompt and merge the branches afterwards.
 
@@ -72,24 +74,25 @@ Run `crew-verify --out .crew/work/<slug>/evidence` (lane 2: `crew-verify full --
 
 Read each verdict with `grep -E "^(VERDICT|### \[)" <report>`.
 
-## 7. Fix loop
+## 7. Fix round
 
 If any reviewer returns `CHANGES_REQUESTED`:
-1. Collect every CRITICAL, HIGH and MEDIUM finding, plus any LOW finding a reviewer marked as required, into one list with report paths.
-2. Start one developer to fix them (`model: "opus"` from the second round on). Then verify.
-3. Re-run only the reviewers that requested changes, telling them: "Re-review: check that the findings in reviews/<x>.md are resolved and nothing regressed."
+1. Collect every in-scope CRITICAL, HIGH and MEDIUM finding, plus any LOW finding a reviewer marked as required, into `reviews/fixes-1.md` with report paths. Everything else goes to the backlog.
+2. Start one developer to fix them, with "Report: tasks/fixes-1.md" (`model: "opus"` if any finding is HIGH or above). Then verify.
+3. Re-run only the reviewers that requested changes: "Re-review: the findings in reviews/<x>.md, fixed as listed in tasks/fixes-1.md. Read the fix report and the lines it changed; do not reopen code the fix did not touch."
 
-After two rounds without approval, stop. Set `status: blocked` and give the user the open findings and your recommendation. `BLOCKED` from any reviewer means: stop and ask the user.
+One round is the default. If a re-review still requests changes, stop and ask the user: show the open findings and recommend one of: another round, ship with conditions, or move them to the backlog. `BLOCKED` from any reviewer means: stop and ask the user.
 
 ## 8. Deliver
 
 - **Lane 2:** start `release-engineer` with "Work folder: .crew/work/<slug>." It runs the full checks and writes `delivery.md`.
 - **Lane 1:** add a short PR description to the ledger yourself, with no task ids or crew terms in it.
 
-Set `status: ready` and finish with a summary of at most 12 lines: lane, what changed, the verify `RESULT:` line, each verdict, conditions carried forward, and the next step. The next step is usually: "Type `/ship` to commit, push and open the PR (and `/steward` to watch CI)". Do not commit, push or open PRs yourself unless the user asks.
+Set `status: ready` and finish with a summary of at most 12 lines: lane, what changed, the verify `RESULT:` line, each verdict, conditions carried forward, the number of backlog items with the path to `backlog.md` and any marked `[ASK]`, and the next step. The next step is usually: "Type `/ship` to commit, push and open the PR (and `/steward` to watch CI)". Do not commit, push or open PRs yourself unless the user asks.
 
 ## Ground rules
 
+- **No silent scope growth.** Work outside the approved plan goes to `.crew/work/<slug>/backlog.md`, one line each: what, where, why it matters, and the source (a reviewer, a developer report, you). This covers reviewers' backlog sections, LOW findings, problems that predate the change, and your own ideas. Add something to the change only when an acceptance criterion needs it, or when the user agrees after you ask, which you must for any `[ASK]` item.
 - Evidence or it did not happen. Report checks by their `RESULT:` lines; never say "tests pass" without one.
 - Do not repeat work that agents already do. Do not re-review code yourself after the principal reviewer, and do not paste reports into the chat.
 - Task and criterion ids, lanes and work-folder paths stay in `.crew/`. Code, comments, test and file names, commit messages and PR text never mention them. Keep comments to what the code cannot say.

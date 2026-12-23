@@ -197,16 +197,18 @@ Lane 2, step by step:
 
 ```
 clarify      Claude interviews you only on questions that change the design → spec.md with AC-1..n
-design       architect → design.md, plan.md, ADR     (+ security-reviewer threat model, in parallel)
+design       architect → design.md, plan.md (3–6 tasks), ADR     (+ security-reviewer threat model, in parallel)
              ⏸ you approve the plan
 tests first  qa-engineer writes failing acceptance tests from the spec
-implement    developer, one task at a time, test-first; Sonnet by default, Opus for hard tasks
+implement    developer, up to 3 related tasks per run, test-first; Sonnet, Opus only where the plan marks it
 verify       crew-verify full (deterministic)
-review       qa-engineer (evidence matrix) ∥ security-reviewer (diff) → principal-reviewer (final gate)
-fix loop     findings → developer → re-verify → re-review (at most 2 rounds, then you decide)
+review       qa-engineer (evidence matrix) ∥ security-reviewer (diff) → principal-reviewer (final gate), one thorough pass
+fix round    in-scope findings → developer → re-verify → narrow re-review (1 round, then you decide)
 deliver      release-engineer → delivery.md (PR text, changelog, rollout, rollback)
              you type /ship
 ```
+
+Anything outside the approved plan (advisories, problems that were already there, ideas) goes to `.crew/work/<slug>/backlog.md` instead of growing the change. Pre-existing serious flaws are marked `[ASK]`, and Claude asks you before including them. Requests with more than about 15 acceptance criteria get an offer to split them into separate deliveries.
 
 The orchestrator is your own Claude session running the `deliver` skill. It is the only thing that talks to you and the only thing that starts agents; agents never start each other. Implementation is sequential in your checkout by default, while reviews run in parallel.
 
@@ -215,7 +217,7 @@ The orchestrator is your own Claude session running the `deliver` skill. It is t
 | Agent | Model | Can write | Job |
 |---|---|---|---|
 | `crew:architect` | Opus | `.crew/`, `docs/` | Design, plan with tasks and acceptance-criteria mapping, ADRs |
-| `crew:developer` | Sonnet (raised to Opus per task by the orchestrator) | Anything | One task test-first, then verify. Cannot start agents. |
+| `crew:developer` | Sonnet (Opus for tasks the plan marks) | Anything | Up to three related tasks test-first, then verify. Cannot start agents. |
 | `crew:qa-engineer` | Sonnet | `.crew/`, test files | Acceptance tests first; afterwards an evidence matrix and edge-case hunting |
 | `crew:security-reviewer` | Opus | `.crew/` | Threat model at design time; diff review and scanner triage afterwards |
 | `crew:principal-reviewer` | Opus | `.crew/`, its own memory | Independent final gate: design fit, correctness risk, tests, operability, verdict |
@@ -335,7 +337,7 @@ Environment variables can be set per user in `~/.claude/settings.json` under `"e
 | Hooks | Plain scripts, no model calls; silent when they pass |
 | `crew-verify` output | Failures only. Full logs stay on disk. |
 
-Model choices: Opus where judgment matters most (architect, security, principal), Sonnet for implementation, QA and release work, and the orchestrator raises the developer to Opus only for hard tasks and later fix rounds. Lane 0 and 1 work skips most agents. To see where tokens actually go, the official `session-report` plugin breaks down a session's usage.
+Model choices: Opus where judgment matters most (architect, security, principal), Sonnet for implementation, QA and release work, and the developer moves to Opus only for tasks the architect marks as needing it, and for fixes of HIGH or CRITICAL findings. Lane 0 and 1 work skips most agents. To see where tokens actually go, the official `session-report` plugin breaks down a session's usage.
 
 ## Works well with
 
