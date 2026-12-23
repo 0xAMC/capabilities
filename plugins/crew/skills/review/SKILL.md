@@ -11,7 +11,7 @@ Arguments: $ARGUMENTS
 
 ## 1. What to review
 
-- **A work item** (`<slug>`, or the most recent folder under `.crew/work/` with `status: built`): base and spec come from its ledger.
+- **A work item** (`<slug>`, or the most recent folder under `.crew/work/` with `status: built`): base and spec come from its ledger. If its `status:` is `changes-requested` and the argument says `fix`, the review is already done: go straight to step 4 with the existing `reviews/code.md`.
 - **Otherwise the current branch:** base is the ref given, or `git merge-base HEAD origin/HEAD`, falling back to `main` or `master`. If there is nothing to review, say so and stop. Create `.crew/work/review-<short-sha>-<yyyymmdd>/` with `ledger.md` (`status: reviewing`, `base: <sha>`) and a short `spec.md` inferred from the commits and the user's words, marked as inferred.
 - **`design`:** review the design and plan instead of code (the step `/crew:design` runs for risky work).
 
@@ -23,7 +23,11 @@ For a code review, make sure the current tree has a passing check: run `crew-ver
 
 Start the `reviewer` agent: "Mode: <code|design>. Work folder: <folder>. Base: <sha>." Add "security" when the argument says so or when the change touches auth, input handling, secrets, crypto, infrastructure or a `riskPaths` entry from `.crew/config.json`. For an inferred spec add "The spec is inferred: judge intent from the commits and code." Read the verdict with `grep -E "^(VERDICT|### \[)" <report>`; do not paste the report into the chat. Move its `## Backlog` lines to `<folder>/backlog.md`.
 
+If the verdict is `CHANGES_REQUESTED` and no fix round follows now, set `status: changes-requested` in the ledger and tell the user how to continue: reply "fix the findings", or later `/crew:deliver resume <slug>` or `/crew:review <slug> fix`. None of these repeats the review.
+
 ## 4. Fix round (when the argument says `fix`, or the user agrees)
+
+Set `status: fixing` in the ledger (this also turns the verify gate on).
 
 1. Collect every CRITICAL, HIGH and MEDIUM finding, plus any LOW the reviewer marked required, into `<folder>/reviews/fixes.md`.
 2. Fix them in this session, test-first, following the rules in `${CLAUDE_PLUGIN_ROOT}/skills/build/SKILL.md` section 2. Under each finding in `fixes.md`, note the files and lines that fixed it. Run `crew-verify --fix`.
