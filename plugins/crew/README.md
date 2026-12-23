@@ -81,7 +81,7 @@ Update with `claude plugin marketplace update capabilities && claude plugin upda
 | Look for security problems | `/crew:review --security`, `crew-verify security`, or `/claude-security` for a deep scan |
 | Pick up where I left off | `/crew:deliver resume <slug>` (unfinished work is listed when a session starts) |
 | Ship it | `/ship`, then `/steward` to watch CI |
-| Just code as usual | Nothing to type: the verify gate and guard work in every session |
+| Just code as usual | In a repo set up with `/crew:bootstrap`, the verify gate works in every session. The dangerous-command guard works everywhere. |
 
 They chain naturally: **investigate → grill → plan → build → review → ship.** Each step leaves files in `.crew/work/` that the next one reads.
 
@@ -279,6 +279,7 @@ crew-verify --out DIR  # also save the summary as evidence
 **Output is condensed on purpose.** Each step prints `[ok]` or `[FAIL]`, and failing steps show only the error lines. The full log is written to `.git/crew/logs/`, and the path is printed. That is the biggest token saving in the plugin: test output never floods the context.
 
 **The gate.** When Claude, or the developer agent, tries to finish a turn, a Stop hook checks:
+- Is this repo set up for crew? The gate on your own session runs only where `.crew/config.json` exists (or `CREW_STOP_GATE` is set). crew's developer agents are gated everywhere.
 - Did this session change files other than docs? Only the files it edited count. Your own uncommitted work from before the session does not count, and neither does another session working in the same repo. After a shell command that can change any file (`sed -i`, `git stash` and so on), every change since the session's first edit counts.
 - Has the current working tree, compared by content, passed `crew-verify` (fast or full)?
 

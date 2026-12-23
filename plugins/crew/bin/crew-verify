@@ -43,13 +43,21 @@ def format_steps(root, det, fix):
         if not files:
             continue
         base = f["fix"] if fix else f["check"]
-        for i in range(0, len(files), 200):
-            chunk = files[i:i + 200]
-            label = "format%s (%d file%s%s)" % (
-                ":" + f["dir"] if f.get("dir") else "",
-                len(chunk), "" if len(chunk) == 1 else "s", ", applied" if fix else "",
-            )
-            steps.append({"name": label, "cmd": base + " " + " ".join(shlex.quote(x) for x in chunk), "cwd": f.get("dir", "")})
+        groups = {}
+        for x in files:
+            # rustfmt needs each file's own edition; a workspace can mix them
+            ed = E.rust_edition(root / prefix / x, root) if f.get("rust") else None
+            groups.setdefault(ed, []).append(x)
+        for ed, group in sorted(groups.items(), key=lambda kv: kv[0] or ""):
+            cmd = base + (" --edition %s" % ed if ed else "")
+            for i in range(0, len(group), 200):
+                chunk = group[i:i + 200]
+                label = "format%s (%d file%s%s%s)" % (
+                    ":" + f["dir"] if f.get("dir") else "",
+                    len(chunk), "" if len(chunk) == 1 else "s",
+                    ", edition %s" % ed if ed and len(groups) > 1 else "", ", applied" if fix else "",
+                )
+                steps.append({"name": label, "cmd": cmd + " " + " ".join(shlex.quote(c) for c in chunk), "cwd": f.get("dir", "")})
     return steps
 
 
