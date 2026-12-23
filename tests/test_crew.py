@@ -122,18 +122,31 @@ class GateTest(Repo):
     def start(self):
         hook("session_start", {"session_id": "s1", "cwd": str(self.dir), "hook_event_name": "SessionStart"})
 
+    def edit(self, rel, text, sid="s1", **kw):
+        """Change a file the way a session does: the guard sees the Write first."""
+        d = {"session_id": sid, "cwd": str(self.dir), "hook_event_name": "PreToolUse",
+             "tool_name": "Write", "tool_input": {"file_path": str(self.dir / rel)}}
+        d.update(kw)
+        self.assertEqual(hook("guard", d), "")
+        (self.dir / rel).parent.mkdir(parents=True, exist_ok=True)
+        (self.dir / rel).write_text(text)
+
+    def shell(self, cmd, sid="s1"):
+        return hook("guard", {"session_id": sid, "cwd": str(self.dir), "hook_event_name": "PreToolUse",
+                              "tool_name": "Bash", "tool_input": {"command": cmd}})
+
     def test_no_changes_allows(self):
         self.start()
         self.assertEqual(hook("stop_gate", self.payload()), "")
 
     def test_doc_only_change_allows(self):
         self.start()
-        (self.dir / "README.md").write_text("changed\n")
+        self.edit("README.md", "changed\n")
         self.assertEqual(hook("stop_gate", self.payload()), "")
 
     def test_code_change_blocks_then_verify_clears(self):
         self.start()
-        (self.dir / "app.py").write_text("x = 2\n")
+        self.edit("app.py", "x = 2\n")
         out = hook("stop_gate", self.payload())
         self.assertEqual(out["decision"], "block")
         self.assertIn("app.py", out["reason"])
@@ -144,7 +157,7 @@ class GateTest(Repo):
 
     def test_second_stop_on_same_tree_passes_with_notice(self):
         self.start()
-        (self.dir / "app.py").write_text("x = 3\n")
+        self.edit("app.py", "x = 3\n")
         self.assertEqual(hook("stop_gate", self.payload())["decision"], "block")
         out = hook("stop_gate", self.payload(stop_hook_active=True))
         self.assertIn("systemMessage", out)
@@ -153,9 +166,9 @@ class GateTest(Repo):
     def test_never_blocks_twice_in_a_turn_even_if_tree_keeps_changing(self):
         # regression: a file that kept changing defeated a same-tree loop guard
         self.start()
-        (self.dir / "app.py").write_text("x = 10\n")
+        self.edit("app.py", "x = 10\n")
         self.assertEqual(hook("stop_gate", self.payload())["decision"], "block")
-        (self.dir / "app.py").write_text("x = 11\n")
+        self.edit("app.py", "x = 11\n")
         out = hook("stop_gate", self.payload(stop_hook_active=True))
         self.assertNotIn("decision", out)
         self.assertIn("systemMessage", out)
@@ -163,7 +176,7 @@ class GateTest(Repo):
     def test_noise_after_verify_stays_green(self):
         # regression: checks that write caches (__pycache__) or logs re-triggered the gate
         self.start()
-        (self.dir / "app.py").write_text("x = 8\n")
+        self.edit("app.py", "x = 8\n")
         self.assertEqual(self.verify().returncode, 0)
         (self.dir / "__pycache__").mkdir()
         (self.dir / "__pycache__" / "app.cpython-313.pyc").write_bytes(b"\x00\x01")
@@ -185,7 +198,7 @@ class GateTest(Repo):
 
     def test_warn_and_off_modes(self):
         self.start()
-        (self.dir / "app.py").write_text("x = 4\n")
+        self.edit("app.py", "x = 4\n")
         self.assertIn("systemMessage", hook("stop_gate", self.payload(), env={"CREW_STOP_GATE": "warn"}))
         self.assertEqual(hook("stop_gate", self.payload(), env={"CREW_STOP_GATE": "off"}), "")
 
@@ -193,7 +206,7 @@ class GateTest(Repo):
         (self.dir / ".crew" / "config.json").write_text(json.dumps({"verify": {"fast": [{"name": "boom", "cmd": "echo 'error: it broke'; exit 1"}]}}))
         git(self.dir, "commit", "-qam", "cfg")
         self.start()
-        (self.dir / "app.py").write_text("x = 5\n")
+        self.edit("app.py", "x = 5\n")
         r = self.verify()
         self.assertEqual(r.returncode, 1)
         text = r.stdout.decode()
@@ -203,11 +216,46 @@ class GateTest(Repo):
 
     def test_subagent_developer_gated_other_agents_not(self):
         self.start()
-        (self.dir / "app.py").write_text("x = 6\n")
+        self.edit("app.py", "x = 6\n", agent_type="crew:developer", agent_id="a1")
         dev = self.payload(hook_event_name="SubagentStop", agent_type="crew:developer", agent_id="a1", last_assistant_message="done")
         self.assertEqual(hook("stop_gate", dev)["decision"], "block")
         other = self.payload(hook_event_name="SubagentStop", agent_type="Explore", agent_id="a2")
         self.assertEqual(hook("stop_gate", other), "")
+
+
+    def test_other_sessions_changes_do_not_block(self):
+        # regression: a session that only read a repo was blocked by another session's work there
+        self.start()
+        self.edit("app.py", "x = 20\n", sid="other")
+        (self.dir / "lib.py").write_text("y = 1\n")
+        self.assertEqual(self.shell("git status && grep -rn x ."), "")
+        self.assertEqual(hook("stop_gate", self.payload()), "")
+        self.assertEqual(hook("stop_gate", self.payload(session_id="other"))["decision"], "block")
+
+    def test_only_own_files_are_listed(self):
+        self.start()
+        (self.dir / "lib.py").write_text("y = 2\n")  # another session's file
+        self.edit("app.py", "x = 21\n")
+        out = hook("stop_gate", self.payload())
+        self.assertIn("1 file(s)", out["reason"])
+        self.assertNotIn("lib.py", out["reason"])
+
+    def test_session_started_elsewhere_gets_baseline_at_first_edit(self):
+        (self.dir / "lib.py").write_text("y = 3\n")  # already dirty when this session arrives
+        self.edit("app.py", "x = 22\n")
+        self.edit("lib.py", "y = 4\n")
+        out = hook("stop_gate", self.payload())
+        self.assertIn("app.py", out["reason"])
+        self.assertIn("lib.py", out["reason"])
+        self.assertIn("2 file(s)", out["reason"])
+
+    def test_file_changing_shell_counts_every_change(self):
+        self.start()
+        (self.dir / "lib.py").write_text("y = 5\n")
+        self.assertEqual(self.shell("crew-verify --fix"), "")
+        self.assertEqual(hook("stop_gate", self.payload()), "")
+        self.assertEqual(self.shell("sed -i '' 's/5/6/' lib.py"), "")
+        self.assertIn("lib.py", hook("stop_gate", self.payload())["reason"])
 
 
 class ReportCheckTest(Repo):

@@ -1,8 +1,10 @@
 """Stop / SubagentStop.
 
-Verify gate (your session and the developer agent): if code changed since this
-session started and the current tree has not passed `crew-verify`, block the stop
-and ask for verification. At most once per turn: when Claude is already continuing
+Verify gate (your session and the developer agent): if this session changed code
+and the current tree has not passed `crew-verify`, block the stop and ask for
+verification. Only files this session edited count (the guard records them), so
+another session working in the same repo never blocks this one; after a shell
+command that may change any file, every change since the baseline counts. At most once per turn: when Claude is already continuing
 because of a stop hook (stop_hook_active), it is let through with a notice, so the
 gate cannot loop. Docs, caches, logs and build output never count as code changes.
 Mode: CREW_STOP_GATE or "stopGate" in .crew/config.json: block (default) | warn | off.
@@ -31,11 +33,17 @@ def gate(data):
     if not cur or E.is_green(root, cur):
         return False
     sid = data.get("session_id")
+    edits = E.session_edits(root, sid)
+    if not edits:
+        return False
     base = E.load_baseline(root, sid) or E.head_tree(root)
     if base == cur:
         return False
     names = E.diff_names(root, base, cur) if base else E.changed_files(root)
     changed = E.relevant(names)
+    edited, shell = edits
+    if not shell:
+        changed = [c for c in changed if c in edited]
     if not changed or not E.has_verify_steps(root, config):
         return False
     sample = ", ".join(changed[:3]) + (" and %d more" % (len(changed) - 3) if len(changed) > 3 else "")

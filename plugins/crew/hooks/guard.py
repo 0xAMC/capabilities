@@ -4,6 +4,9 @@
    only their reports). The developer and your own session are not restricted.
 2. Read-only shell: reviewers and the architect cannot run commands that change
    files or git state.
+Edits are also recorded for the verify gate: the files this session writes, or the
+fact that it ran a shell command that changes files.
+
 3. Dangerous commands (force push, push to main, infra apply, publish, DROP TABLE...)
    ask you first, in any session. Turn off with CREW_GUARD=off or
    {"guard": {"dangerousBash": "off"}} in .crew/config.json.
@@ -142,6 +145,28 @@ def rel_to(path, root):
     return rel.replace(os.sep, "/")
 
 
+def file_repo(path):
+    p = Path(os.path.expanduser(path))
+    if not p.is_absolute():
+        p = Path(os.getcwd()) / p
+    d = p.parent
+    while not d.is_dir() and d != d.parent:
+        d = d.parent
+    root = E.repo_root(str(d))
+    rel = rel_to(str(p), root) if root else None
+    return (root, rel) if rel else (None, None)
+
+
+ONLY_VERIFY = re.compile(r"^\s*(?:\S*/)?crew-verify(?:\s+[\w-]+)*\s*$")
+
+
+def note(data, root, rel=None):
+    try:
+        E.note_edit(root, data.get("session_id"), rel)
+    except Exception as e:  # recording must never block a tool
+        sys.stderr.write("crew guard: %s\n" % e)
+
+
 def main():
     data = E.read_hook_input()
     tool = data.get("tool_name")
@@ -153,12 +178,15 @@ def main():
     root = E.repo_root(cwd) or Path(cwd)
 
     if tool in WRITE_TOOLS:
-        if role is None or role == "developer":
-            return
         path = ti.get("file_path") or ti.get("notebook_path") or ""
-        rel = rel_to(path, root)
-        if rel is None or not write_allowed(role, rel):
-            decision("deny", "crew guard: %s may only write to %s. Put the change you want in your report instead." % (role, SCOPE_TEXT.get(role, ".crew/")))
+        if role is not None and role != "developer":
+            rel = rel_to(path, root)
+            if rel is None or not write_allowed(role, rel):
+                decision("deny", "crew guard: %s may only write to %s. Put the change you want in your report instead." % (role, SCOPE_TEXT.get(role, ".crew/")))
+                return
+        froot, frel = file_repo(path)
+        if froot:
+            note(data, froot, frel)
         return
 
     if tool == "Bash":
@@ -167,6 +195,8 @@ def main():
             decision("deny", "crew guard: %s works read-only, and this command changes files or git state. "
                              "Use git diff/log/show, grep, tests, or crew-verify without --fix, and put requested changes in your report." % role)
             return
+        if mutates(cmd) and not ONLY_VERIFY.match(cmd) and E.repo_root(cwd):
+            note(data, E.repo_root(cwd))
         if E.guard_mode(E.load_config(root)) == "ask":
             why = dangerous(cmd)
             if why:

@@ -277,7 +277,7 @@ crew-verify --out DIR  # also save the summary as evidence
 **Output is condensed on purpose.** Each step prints `[ok]` or `[FAIL]`, and failing steps show only the error lines. The full log is written to `.git/crew/logs/`, and the path is printed. That is the biggest token saving in the plugin: test output never floods the context.
 
 **The gate.** When Claude, or the developer agent, tries to finish a turn, a Stop hook checks:
-- Did files other than docs change since this session started? Your own uncommitted work from before the session does not count.
+- Did this session change files other than docs? Only the files it edited count. Your own uncommitted work from before the session does not count, and neither does another session working in the same repo. After a shell command that can change any file (`sed -i`, `git stash` and so on), every change since the session's first edit counts.
 - Has the current working tree, compared by content, passed `crew-verify` (fast or full)?
 
 If code changed and the tree has not passed, the stop is blocked once, with a message asking Claude to run `crew-verify --fix`. If Claude stops again on the same tree, for example because a toolchain is missing, it is let through, and you see the notice "finished without a passing crew-verify". The gate never loops and never runs the checks itself, so it adds no tokens when nothing changed.
