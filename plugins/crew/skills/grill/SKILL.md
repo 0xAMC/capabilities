@@ -1,6 +1,6 @@
 ---
 name: grill
-description: Relentless requirements and design interview. Stress-tests an idea, feature request or written plan until scope, behaviour, failure modes and trade-offs are unambiguous, then writes a spec that /crew:deliver can build from.
+description: Relentless requirements and design interview. Stress-tests an idea, feature request or written plan until scope, behaviour, failure modes and trade-offs are unambiguous, then writes a spec that /crew:design can design from.
 disable-model-invocation: true
 argument-hint: "<idea or feature request> | <path to a plan or design doc>"
 ---
@@ -78,4 +78,4 @@ If a decision will outlive this change, such as a technology choice or an archit
 
 ## 5. Finish
 
-Reply in at most 10 lines: the core decisions, any assumptions the user should double-check, and the spec path. Next step: `/crew:deliver resume <slug>` to design and build it, or edit `spec.md` first.
+Reply in at most 10 lines: the core decisions, any assumptions the user should double-check, and the spec path. Next step: `/crew:design <slug>` to design it (or `/crew:deliver resume <slug>` to design, build and review in one go), or edit `spec.md` first.

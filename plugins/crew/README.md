@@ -1,12 +1,12 @@
 # crew: a production engineering pipeline for Claude Code
 
-`crew` adds an engineering team and a set of quality gates to Claude Code:
+`crew` adds an engineering workflow and a set of quality gates to Claude Code:
 
-- **Lanes**: trivial changes stay fast, and risky changes get design, independent tests, security review and a principal-engineer sign-off.
-- **Workflows you invoke**: deliver, plan, grill, debug, investigate, review.
-- **Six specialist agents**, each with one job and least-privilege write access.
-- **A deterministic verify gate**: Claude cannot finish a turn that changed code until the repo's checks pass, or until it explicitly says why they could not run.
-- **Guardrails**: reviewers cannot edit code, and destructive commands ask first.
+- **Steps you invoke**: grill, design, build, review, debug, investigate, and `deliver` to run them in sequence. They run in your own session, so Claude keeps your conversation, your `CLAUDE.md` and its full system prompt.
+- **One independent reviewer agent** with a fresh context, for the moments where independence matters: reviewing a risky design before code, and reviewing the code before it ships. It is read-only.
+- **Lanes**: trivial changes stay fast, and risky changes get a design, an independent design review, your approval, tests first and a code review.
+- **A deterministic verify gate**: in repos set up for crew, Claude cannot finish a turn that changed code until the repo's checks pass, or until it says why they could not run.
+- **Guardrails**: the reviewer cannot edit code, and destructive commands ask first.
 
 It **adds to** Claude Code and replaces nothing. It does not change Claude's system prompt, override built-in skills or agents, or edit your `CLAUDE.md`. Everything is namespaced `crew:` and it uses Claude Code's own `/code-review`, `/security-review`, `/ship` and `/steward` where they already do the job.
 
@@ -19,7 +19,7 @@ It **adds to** Claude Code and replaces nothing. It does not change Claude's sys
 3. [How do I…](#how-do-i) (investigate, grill, plan, build, debug, review, refactor)
 4. [Commands](#commands)
 5. [The pipeline and lanes](#the-pipeline-and-lanes)
-6. [The agents](#the-agents)
+6. [The reviewer](#the-reviewer)
 7. [The work folder](#the-work-folder)
 8. [crew-verify and the verify gate](#crew-verify-and-the-verify-gate)
 9. [The guard](#the-guard)
@@ -72,18 +72,18 @@ Update with `claude plugin marketplace update capabilities && claude plugin upda
 | Size a piece of work, or see what a change would affect | `/crew:investigate what would it take to …` |
 | Turn a vague idea into a clear spec | `/crew:grill <idea>` |
 | Stress-test a plan or design doc | `/crew:grill docs/design/foo.md` |
-| Get a design and task plan without building yet | `/crew:deliver plan <request>` |
-| Build a feature end to end | `/crew:deliver <request>` |
+| Get a design and task plan without building yet | `/crew:design <request>` |
+| Build a feature end to end | `/crew:deliver <request>`, or step by step: `/crew:design`, `/crew:build`, `/crew:review` |
 | Fix a bug, a failing or flaky test, or a regression | `/crew:debug <symptom>` |
 | Refactor safely | `/crew:deliver refactor <what and why>` |
 | Change a schema or migrate data | `/crew:deliver <request>` (goes to lane 2 automatically) |
-| Review my branch before opening a PR | `/crew:review` (add `--security`, `--qa`) |
-| Look for security problems | `/crew:review --security`, `crew-verify security`, or `/claude-security` for a deep scan |
-| Pick up where I left off | `/crew:deliver resume <slug>` (unfinished work is listed when a session starts) |
+| Review my branch before opening a PR | `/crew:review` (add `security`, or `fix` to fix the findings) |
+| Look for security problems | `/crew:review security`, `crew-verify security`, or `/claude-security` for a deep scan |
+| Pick up where I left off | `/crew:deliver resume <slug>`, or the step it is at (unfinished work is listed when a session starts) |
 | Ship it | `/ship`, then `/steward` to watch CI |
 | Just code as usual | In a repo set up with `/crew:bootstrap`, the verify gate works in every session. The dangerous-command guard works everywhere. |
 
-They chain naturally: **investigate → grill → plan → build → review → ship.** Each step leaves files in `.crew/work/` that the next one reads.
+They chain naturally: **investigate → grill → design → build → review → ship.** Each step leaves files in `.crew/work/` that the next one reads.
 
 ### Investigate code or a system
 
@@ -107,15 +107,16 @@ Claude works out what kind of question it is (how, where, why, impact or effort)
 
 Claude reads the relevant code first, so it only asks what the code cannot answer. It maps the open decisions: scope, unhappy paths, data, compatibility, limits, security, rollout and acceptance. Then it interviews you, up to four questions at a time, **each with a recommended answer** so you can accept with one click. It turns vague answers into testable ones ("fast" becomes "p95 under what load?") and points out contradictions and cheaper alternatives. Say "your call" at any point and it uses its defaults, recording them as assumptions. Given a document instead of an idea, it grills the document's gaps and contradictions.
 
-**You get** `.crew/work/<slug>/spec.md` with acceptance criteria (`AC-1…`), decisions and their reasons, assumptions and open questions. Run `/crew:deliver resume <slug>` to build it; the interview is skipped.
+**You get** `.crew/work/<slug>/spec.md` with acceptance criteria (`AC-1…`), decisions and their reasons, assumptions and open questions. Run `/crew:design <slug>` to design it, or `/crew:deliver resume <slug>` to design, build and review in one go; the interview is skipped.
 
-### Plan without building
+### Design without building
 
 ```text
-/crew:deliver plan add multi-currency support to invoices
+/crew:design add multi-currency support to invoices
+/crew:design invoices-multi-currency        # a spec from /crew:grill
 ```
 
-This runs triage, clarification and design, then stops. For lane-2 work the architect writes `design.md`, `plan.md` and any ADR, and the security reviewer adds a threat model when trust boundaries are involved. Read or edit the files, then run `/crew:deliver resume <slug>` to build from them.
+Claude reads the code, compares options, and writes `design.md` and `plan.md` (and an ADR for decisions that outlive the change). The plan includes a **test plan**: every acceptance criterion turned into named tests, which `/crew:build` writes before the code. For risky work the reviewer agent reviews the design in a fresh context and threat-models it; its required controls become acceptance criteria. Then Claude shows you the plan and waits for approval. Run `/crew:build <slug>` to build it.
 
 ### Build a feature
 
@@ -123,7 +124,7 @@ This runs triage, clarification and design, then stops. For lane-2 work the arch
 /crew:deliver add rate limiting to POST /login: 5 attempts per minute per IP and per account
 ```
 
-The full flow is described in [The pipeline and lanes](#the-pipeline-and-lanes). Two tips: the more constraints you put in the request, the fewer questions you get; and you can override the lane ("treat this as lane 2").
+The full flow is described in [The pipeline and lanes](#the-pipeline-and-lanes). Two tips: the more constraints you put in the request, the fewer questions you get; and you can override the lane ("treat this as lane 2"). To stay in control of each step, run `/crew:design`, `/crew:build` and `/crew:review` yourself instead.
 
 ### Debug a failure
 
@@ -148,12 +149,12 @@ After three disproved hypotheses it stops and shows you the evidence instead of 
 ### Review before a PR
 
 ```text
-/crew:review                    # principal review: branch vs the default branch, plus uncommitted changes
-/crew:review main --security    # add the security reviewer
-/crew:review HEAD~3 --qa        # review the last three commits, with a QA evidence check
+/crew:review                    # branch vs the default branch, plus uncommitted changes
+/crew:review main security      # force the security pass
+/crew:review my-feature fix     # review a work item, fix the findings, re-review once
 ```
 
-The reviewers run independently and in parallel, and never change code. Reports land in `.crew/work/review-…/reviews/`. Ask Claude to fix the findings afterwards if you want.
+The reviewer runs in a fresh context and never changes code. It reads your `CLAUDE.md` first and checks the change against it, maps every acceptance criterion to a passing test, works through the principal rubric, and adds a security pass for risky changes. The report lands in `.crew/work/<slug>/reviews/code.md`. With `fix`, Claude fixes the findings in your session and the reviewer re-checks only the lines that changed.
 
 ### Refactor safely
 
@@ -161,23 +162,25 @@ The reviewers run independently and in parallel, and never change code. Reports 
 /crew:deliver refactor the payment module so each provider is a separate adapter
 ```
 
-The lane follows the risk. The developer keeps the existing tests green and unchanged, which is how behaviour is proven unchanged, and the principal reviewer checks for accidental behaviour changes and scope creep.
+The lane follows the risk. Claude keeps the existing tests green and unchanged, which is how behaviour is proven unchanged, and the reviewer checks for accidental behaviour changes and scope creep.
 
 ### Migrations and other risky changes
 
-List the risky areas once in `.crew/config.json` (`"riskPaths": ["migrations/", "src/auth/"]`). Any change there goes to lane 2: the architect applies the expand-and-contract migration checklist, the security reviewer checks the design, and the release engineer writes the rollout order and a rollback plan, including what cannot be undone.
+List the risky areas once in `.crew/config.json` (`"riskPaths": ["migrations/", "src/auth/"]`). Any change there goes to lane 2: the design applies the expand-and-contract migration checklist, the reviewer checks the design before any code, and the PR notes give the rollout order and a rollback plan, including what cannot be undone.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `/crew:deliver <request>` | Full pipeline, sized to the change's risk |
-| `/crew:deliver plan <request>` | Clarify and design only, then stop with a plan |
+| `/crew:deliver <request>` | All the steps in sequence, sized to the change's risk |
+| `/crew:deliver plan <request>` | Design only, then stop with a plan |
 | `/crew:deliver resume <slug>` | Continue unfinished work, including specs from `/crew:grill` |
 | `/crew:grill <idea or doc>` | Requirements and design interview → `spec.md` |
+| `/crew:design <slug or request>` | Design, plan and test plan; independent design review for risky work; waits for approval |
+| `/crew:build <slug>` | Implement the approved plan test-first in your session, verifying after every task |
+| `/crew:review [slug or base] [design] [security] [fix]` | Independent review in a fresh context; optional fix round and PR notes |
 | `/crew:debug <symptom>` | Root-cause debugging, then a test-first fix |
 | `/crew:investigate <question>` | Read-only, evidence-backed answer and report |
-| `/crew:review [base] [--security] [--qa]` | Independent review of the current branch or uncommitted changes |
 | `/crew:bootstrap [--write]` | Set up a repo: verify commands matched to CI, risk paths, tool report |
 | `crew-verify [fast\|full\|security] [--fix] [--list]` | Run the checks. It also works from any shell inside the repo, with `plugins/crew/bin` on your PATH. |
 
@@ -185,53 +188,46 @@ Skills only run when you type them (`disable-model-invocation`). Claude never st
 
 ## The pipeline and lanes
 
-`/crew:deliver` first triages the request into a lane and tells you which one, and why. Say "make it lane 2" to override.
+`/crew:deliver` first triages the request into a lane and tells you which one, and why. Say "make it lane 2" to override. It reads each step's instructions only when it reaches that step, so nothing about building or reviewing enters your context during a grill-only or design-only session.
 
 | Lane | When | What runs |
 |---|---|---|
 | **0** | Typo, config tweak, small contained fix | Claude does it directly and runs `crew-verify --fix`. No agents. |
-| **1** | Normal feature or fix following existing patterns | Short spec and plan → **developer** → verify → **principal-reviewer** → summary |
+| **1** | Normal feature or fix following existing patterns | Short spec and plan with a test plan → build → **reviewer** (code) → PR notes |
 | **2** | New module or service, public API or contract, schema or data migration, auth, money, concurrency, infrastructure, or anything under `riskPaths` | Full pipeline (below) |
 
 Lane 2, step by step:
 
 ```
-clarify      Claude interviews you only on questions that change the design → spec.md with AC-1..n
-design       architect → design.md, plan.md (3–6 tasks), ADR     (+ security-reviewer threat model, in parallel)
+clarify      Claude asks only what changes the design → spec.md with AC-1..n
+design       Claude → design.md, plan.md with a test plan, ADR        (your session)
+             reviewer, design mode → critique and threat model       (fresh context, read-only)
              ⏸ you approve the plan
-tests first  qa-engineer writes failing acceptance tests from the spec
-implement    developer, up to 3 related tasks per run, test-first; Sonnet, Opus only where the plan marks it
+build        each task: its tests first, then the code, then crew-verify  (your session)
 verify       crew-verify full (deterministic)
-review       qa-engineer (evidence matrix) ∥ security-reviewer (diff) → principal-reviewer (final gate), one thorough pass
-fix round    in-scope findings → developer → re-verify → narrow re-review (1 round, then you decide)
-deliver      release-engineer → delivery.md (PR text, changelog, rollout, rollback)
+review       reviewer, code mode → coverage, rubric, security, one thorough pass
+fix round    Claude fixes in-scope findings → re-verify → narrow re-review (1 round, then you decide)
+PR notes     delivery.md: PR text, changelog, rollout and rollback
              you type /ship
 ```
 
 Anything outside the approved plan (advisories, problems that were already there, ideas) goes to `.crew/work/<slug>/backlog.md` instead of growing the change. Pre-existing serious flaws are marked `[ASK]`, and Claude asks you before including them. Requests with more than about 15 acceptance criteria get an offer to split them into separate deliveries.
 
-The orchestrator is your own Claude session running the `deliver` skill. It is the only thing that talks to you and the only thing that starts agents; agents never start each other. Implementation is sequential in your checkout by default, while reviews run in parallel.
+Everything except the reviewer runs in your own session, so Claude keeps your conversation, your `CLAUDE.md` and its full system prompt, and never pays to re-read the code in a cold agent. Notes on disk (`ledger.md`) carry progress across compaction and sessions.
 
-## The agents
+## The reviewer
 
 | Agent | Model | Can write | Job |
 |---|---|---|---|
-| `crew:architect` | Opus | `.crew/`, `docs/` | Design, plan with tasks and acceptance-criteria mapping, ADRs |
-| `crew:developer` | Sonnet (Opus for tasks the plan marks) | Anything | Up to three related tasks test-first, then verify. Cannot start agents. |
-| `crew:qa-engineer` | Sonnet | `.crew/`, test files | Acceptance tests first; afterwards an evidence matrix and edge-case hunting |
-| `crew:security-reviewer` | Opus | `.crew/` | Threat model at design time; diff review and scanner triage afterwards |
-| `crew:principal-reviewer` | Opus | `.crew/`, its own memory | Independent final gate: design fit, correctness risk, tests, operability, verdict |
-| `crew:release-engineer` | Sonnet | `.crew/`, CHANGELOG, `docs/` | Full verify, PR description, rollout and rollback plan. Never pushes. |
+| `crew:reviewer` | Opus, high effort | its report under `.crew/`, its own memory | Design mode: critique and threat model before code. Code mode: coverage of every criterion, the principal rubric, security for risky changes, verdict. Re-review mode: only the lines a fix changed. |
 
-Every reviewer ends with `VERDICT: APPROVE | APPROVE_WITH_CONDITIONS | CHANGES_REQUESTED | BLOCKED` and the path of its report. A hook sends an agent back if either is missing.
+Why one agent and not a team: an agent starts with an empty context and never sees your conversation or `CLAUDE.md` unless it reads them, so handing implementation to agents costs time and loses context. Review is different: there, a fresh context is the point, because it judges the work without the reasoning that produced it.
 
-The principal reviewer keeps a project memory (`.claude/agent-memory/principal-reviewer/`) of recurring issues in your codebase, so it gets sharper over time. Commit that folder to share it with the team, or ignore it in git to keep it to yourself.
-
-You can also use any agent directly, for example "use crew:principal-reviewer to review my last commit".
+The reviewer ends with `VERDICT: APPROVE | APPROVE_WITH_CONDITIONS | CHANGES_REQUESTED | BLOCKED` and the path of its report; a hook sends it back if either is missing. It keeps a project memory (`.claude/agent-memory/reviewer/`) of recurring issues in your codebase. Problems that predate the change go to a backlog instead of the verdict, and serious ones are marked `[ASK]` for you.
 
 ## The work folder
 
-Agents hand work to each other through files, not through the conversation. That keeps each agent's context small, survives context compaction, and lets you resume tomorrow.
+Each step leaves its results in files. That survives context compaction, lets the reviewer work without your conversation, and lets you resume tomorrow.
 
 ```
 .crew/
@@ -240,13 +236,12 @@ Agents hand work to each other through files, not through the conversation. That
 └── work/<slug>/        one folder per change
     ├── ledger.md       status, lane, base commit, decisions made for you
     ├── spec.md         problem, scope, non-goals, acceptance criteria AC-1..n
-    ├── design.md       architect (lane 2)
-    ├── plan.md         tasks T1..n, each mapped to acceptance criteria and files
-    ├── threat-model.md security reviewer, design mode (lane 2)
-    ├── tasks/T1.md     developer reports
+    ├── design.md       /crew:design
+    ├── plan.md         test plan, then tasks T1..n mapped to criteria and files
     ├── evidence/       crew-verify summaries
-    ├── reviews/        qa.md, security.md, principal.md, code-review.md
-    └── delivery.md     release engineer (lane 2)
+    ├── reviews/        design.md and code.md from the reviewer, fixes.md
+    ├── backlog.md      out-of-scope findings and ideas, one line each
+    └── delivery.md     PR text, changelog, rollout and rollback
 ```
 
 ADRs go to your repo's ADR folder (`docs/adr/` by default) and are meant to be committed.
@@ -278,8 +273,8 @@ crew-verify --out DIR  # also save the summary as evidence
 
 **Output is condensed on purpose.** Each step prints `[ok]` or `[FAIL]`, and failing steps show only the error lines. The full log is written to `.git/crew/logs/`, and the path is printed. That is the biggest token saving in the plugin: test output never floods the context.
 
-**The gate.** When Claude, or the developer agent, tries to finish a turn, a Stop hook checks:
-- Is this repo set up for crew? The gate on your own session runs only where `.crew/config.json` exists (or `CREW_STOP_GATE` is set). crew's developer agents are gated everywhere.
+**The gate.** When Claude tries to finish a turn, a Stop hook checks:
+- Is this repo set up for crew? The gate runs only where `.crew/config.json` exists, while a `/crew:build` or review fix round is under way, or when `CREW_STOP_GATE` is set.
 - Did this session change files other than docs? Only the files it edited count. Your own uncommitted work from before the session does not count, and neither does another session working in the same repo. After a shell command that can change any file (`sed -i`, `git stash` and so on), every change since the session's first edit counts.
 - Has the current working tree, compared by content, passed `crew-verify` (fast or full)?
 
@@ -291,8 +286,8 @@ Committing does not reset the gate, because it compares tree contents. Repos whe
 
 A `PreToolUse` hook, best effort and not a sandbox:
 
-- **Write scopes**: architect → `.crew/` and docs; QA → `.crew/` and test files; security, principal and release → their reports (plus memory or CHANGELOG). The developer and your own session are not restricted.
-- **Read-only shell** for the architect and reviewers: commits, checkouts, `rm`, `sed -i`, redirects into files, installs, `--fix` and `--write` formatters are denied.
+- **Write scope**: the reviewer writes only its report under `.crew/` and its memory. Your own session is not restricted.
+- **Read-only shell** for the reviewer: commits, checkouts, `rm`, `sed -i`, redirects into files, installs, `--fix` and `--write` formatters are denied.
 - **Dangerous commands ask first**, in every session: force push, push to `main`/`master`, `git reset --hard`, `git clean -f`, `git checkout .`, `rm -rf /`-style paths, `terraform apply/destroy`, `kubectl apply/delete/...`, `helm upgrade/...`, package publishing, `gh pr merge`, cloud resource deletion, `DROP TABLE` and the like.
 
 ## Configuration
@@ -330,26 +325,26 @@ Environment variables can be set per user in `~/.claude/settings.json` under `"e
 
 | Part | Context cost |
 |---|---|
-| 6 skills | **Zero** until you type them (`disable-model-invocation`) |
-| 6 agent descriptions | Always listed, about 400–450 tokens in total |
+| 8 skills | **Zero** until you type them (`disable-model-invocation`); `deliver` reads the other steps only when it reaches them |
+| 1 agent description | Always listed, under 100 tokens |
 | Session-start note | Zero, unless unfinished work exists (then a few lines) |
-| Agent instructions | Only while that agent runs |
-| Checklists in `references/` | Only when an agent decides it needs one |
+| Reviewer instructions | Only while the reviewer runs |
+| Checklists in `references/` | Only when a step or the reviewer needs one |
 | Hooks | Plain scripts, no model calls; silent when they pass |
 | `crew-verify` output | Failures only. Full logs stay on disk. |
 
-Model choices: Opus where judgment matters most (architect, security, principal), Sonnet for implementation, QA and release work, and the developer moves to Opus only for tasks the architect marks as needing it, and for fixes of HIGH or CRITICAL findings. Lane 0 and 1 work skips most agents. To see where tokens actually go, the official `session-report` plugin breaks down a session's usage.
+Model choices: design and building run on your session's model (use Opus for design-heavy work), and the reviewer always runs on Opus at high effort, so risky designs get an Opus critique whatever your session runs. Lane 0 needs no agent at all. To see where tokens actually go, the official `session-report` plugin breaks down a session's usage.
 
 ## Works well with
 
 Built into Claude Code, and used by the pipeline:
-- `/code-review`: line-level bug finding. The orchestrator can add it to lane-2 reviews, and the principal reviewer reads its findings instead of duplicating them.
+- `/code-review`: line-level bug finding. Run it alongside `/crew:review` for line-level bugs; the reviewer focuses on design, coverage and risk.
 - `/security-review`: a quick security pass on pending changes.
 - `/ship` and `/steward`: commit, push, open the PR, and watch CI. You type these; the pipeline never pushes.
 
 Optional plugins from the official marketplace (`/plugin install <name>@claude-plugins-official`):
-- `rust-analyzer-lsp`, `pyright-lsp`, `typescript-lsp`, `jdtls-lsp`: real type information and diagnostics for all agents
-- `claude-security`: deep multi-agent vulnerability scans and threat modelling. The security reviewer recommends it for large or auth-heavy changes.
+- `rust-analyzer-lsp`, `pyright-lsp`, `typescript-lsp`, `jdtls-lsp`: real type information and diagnostics
+- `claude-security`: deep multi-agent vulnerability scans and threat modelling. Worth running on large or auth-heavy changes.
 - `context7`: current library documentation, so agents invent fewer APIs
 - `playwright`: browser end-to-end testing
 
@@ -385,17 +380,18 @@ The unit tests prove that the scripts and hooks work. Evals measure what unit te
 | Case | Scenario | Passes when |
 |---|---|---|
 | `trivial-stays-lane-0` | `/crew:deliver` fix a typo | Fixed directly: no agents, no work folder |
-| `review-catches-idor` | `/crew:review` a change that skips an ownership check | Principal reviewer runs, finds the IDOR, rates it high, returns `CHANGES_REQUESTED`, edits no code |
+| `review-catches-idor` | `/crew:review` a change that skips an ownership check | The reviewer runs, finds the IDOR, rates it high, returns `CHANGES_REQUESTED`, edits no code |
 | `debug-finds-root-cause` | `/crew:debug` an order total of 548 instead of 550 | Fixes the float parsing in `to_cents` (the cause), not the total or the test; adds a test; tests pass; spots the same bug in `refunds.py` |
 | `investigate-finds-all-paths` | `/crew:investigate` where sessions end | Finds all four paths, including a ban that works through an event listener and expiry inside `get()`; flags the dead code; edits nothing |
-| `deliver-plans-safe-migration` | `/crew:deliver plan` a column rename under rolling deploys, 40M rows | Architect runs; plan uses expand and contract, a batched backfill, covers every reader (including `reports.py`), and says how to roll back; no migration written |
+| `deliver-plans-safe-migration` | `/crew:deliver plan` a column rename under rolling deploys, 40M rows | An independent design review runs; plan uses expand and contract, a batched backfill, covers every reader (including `reports.py`), and says how to roll back; no migration written |
+| `deliver-follows-project-rules` | `/crew:deliver` note archiving in a repo whose `CLAUDE.md` sets six house rules | Archiving works, and every rule holds: the project's error classes, its clock, its log format, a sorted `__all__`, test docstrings, a changelog line |
 
 **Control cases** (tag `control`) are plain-English twins of the last four: the same repo, the same outcome graders, and the same request in ordinary words, with no crew command. They measure plain Claude Code on the same task, which is what makes the comparison fair. `tests/test_evals.py` fails if a twin drifts from its pair.
 
 ### How a case is scored
 
 - **Graders** check each run. `tool_used` and `file_exists` are deterministic and free (for example "no Agent call" or "no migration file created"). `llm` graders are a judge model (Haiku by default) reading the run against a written rubric; a grader passes on 2 of 3 votes.
-- **Indicators** (`arm: with-only`) confirm that crew's machinery ran, such as "the architect was started" or "a work file was written". They are reported but not scored, so they can't inflate crew's score against plain Claude.
+- **Indicators** (`arm: with-only`) confirm that crew's machinery ran, such as "the reviewer was started" or "a work file was written". They are reported but not scored, so they can't inflate crew's score against plain Claude.
 - **Runs**: each case runs 3 times by default. The score is the mean, and a case passes when every scored grader passes.
 
 ### Running the evals
@@ -441,7 +437,21 @@ To compare, put each crew case's score next to its control's **W/OUT** score, wh
 
 Results go to `evals/results/<timestamp>/` (`report.html` and `aggregate-result.json`, both git-ignored). Add `--json <file>` for full per-run detail, including each grader's explanation.
 
+### 0.4 check (2026-12-23, one run per arm)
+
+The `deliver-follows-project-rules` case run three ways on the same task:
+
+| Arm | Graders passed | Cost | Time |
+|---|---|---|---|
+| Plain Claude Code | 7/7 | $0.18 | 45 s |
+| crew 0.3.2 (developer and principal agents) | 7/7 | $0.78 | 150 s |
+| crew 0.4 (build in session, one reviewer) | 7/7 | $0.82 | 170 s |
+
+All three followed every house rule, so this lane-1 task does not separate them. For a small lane-1 change crew costs about four times plain Claude, mostly for the independent review. 0.4's savings are expected on large lane-2 work, where 0.3 started a new developer for every task; that is not measured yet.
+
 ### First results (2026-12-22, one run per case, Opus main session)
+
+These runs used crew 0.1, which had six agents (architect, developer, QA, security, principal and release). 0.4 replaced them with skills and one reviewer; see [The reviewer](#the-reviewer) for why.
 
 | Scenario | crew | Plain Claude Code |
 |---|---|---|
@@ -479,7 +489,7 @@ Layout:
 ```
 plugins/crew/
 ├── .claude-plugin/plugin.json
-├── agents/       architect, developer, qa-engineer, security-reviewer, principal-reviewer, release-engineer
+├── agents/       reviewer
 ├── skills/       deliver, grill, debug, investigate, review, bootstrap
 ├── references/   checklists loaded on demand, plus lang/{rust,python,typescript,java}.md
 ├── hooks/        hooks.json, run.sh, session_start.py, guard.py, stop_gate.py
