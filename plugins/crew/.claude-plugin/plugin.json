@@ -1,6 +1,6 @@
 {
   "name": "crew",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Production engineering pipeline for Claude Code: risk-based lanes, specialist agents (architect, developer, QA, security, principal reviewer, release engineer), a deterministic verify gate and write guardrails. Adds to Claude Code; replaces nothing.",
   "author": {
     "name": "0xAMC"

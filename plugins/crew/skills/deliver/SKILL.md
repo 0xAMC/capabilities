@@ -13,7 +13,8 @@ This skill only sequences the other crew steps. Each step's instructions live in
 
 ## 1. Start, resume, or plan only
 
-- `resume <slug>`: read `.crew/work/<slug>/ledger.md` and continue from its `status:` (`spec-ready` or `design` → design; `approved` or `building` → build; `built` or `reviewing` → review).
+- `resume <slug>`: read `.crew/work/<slug>/ledger.md` and continue from its `status:` (`spec-ready` or `design` → design; `approved` or `building` → build; `built` or `reviewing` → review; `changes-requested` or `fixing` → the review step's fix round, sections 4 and 5, without reviewing again).
+- `fix <slug>`, or a request to fix review findings: the review step's fix round on that work item (or the most recent one with `status: changes-requested`), then the PR notes.
 - `plan <request>`: run the design step only, then stop after approval.
 - Otherwise triage.
 

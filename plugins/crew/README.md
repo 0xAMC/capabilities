@@ -78,6 +78,7 @@ Update with `claude plugin marketplace update capabilities && claude plugin upda
 | Refactor safely | `/crew:deliver refactor <what and why>` |
 | Change a schema or migrate data | `/crew:deliver <request>` (goes to lane 2 automatically) |
 | Review my branch before opening a PR | `/crew:review` (add `security`, or `fix` to fix the findings) |
+| Fix what the review found | Reply "fix the findings", or later `/crew:deliver fix <slug>` (or `/crew:review <slug> fix`). The review is not repeated; the reviewer re-checks only the fixed lines. |
 | Look for security problems | `/crew:review security`, `crew-verify security`, or `/claude-security` for a deep scan |
 | Pick up where I left off | `/crew:deliver resume <slug>`, or the step it is at (unfinished work is listed when a session starts) |
 | Ship it | `/ship`, then `/steward` to watch CI |
