@@ -235,9 +235,9 @@ Agents hand work to each other through files, not through the conversation. That
 
 ```
 .crew/
-├── .gitignore          contains "work/", created automatically
-├── config.json         optional repo settings; commit it
-└── work/<slug>/        one folder per change, ignored by git
+├── .gitignore          contains "*", created automatically: nothing in .crew/ is committed
+├── config.json         optional repo settings, local to your checkout
+└── work/<slug>/        one folder per change
     ├── ledger.md       status, lane, base commit, decisions made for you
     ├── spec.md         problem, scope, non-goals, acceptance criteria AC-1..n
     ├── design.md       architect (lane 2)

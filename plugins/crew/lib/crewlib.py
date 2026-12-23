@@ -371,6 +371,23 @@ def load_baseline(root, session_id):
 
 
 
+
+def ensure_crew_ignored(root, create=False):
+    """Keep the whole .crew/ folder out of git with a .crew/.gitignore containing `*`,
+    so the repo's own .gitignore is never touched. Creates .crew/ only if asked."""
+    d = Path(root) / ".crew"
+    if not d.is_dir() and not create:
+        return
+    f = d / ".gitignore"
+    try:
+        if f.is_file() and "*" in (l.strip() for l in f.read_text().splitlines()):
+            return
+        d.mkdir(exist_ok=True)
+        f.write_text("*\n")
+    except OSError:
+        pass
+
+
 def note_edit(root, session_id, rel=None):
     """Record that this session is about to change `rel` in this repo, or, with rel None,
     run a shell command that may change any file. The first record also saves the

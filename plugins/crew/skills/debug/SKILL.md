@@ -11,7 +11,7 @@ Find and fix the root cause of: $ARGUMENTS
 
 The rule: **no fix without a root cause, and no root cause without evidence.** Guessing at fixes wastes more time than investigating.
 
-Keep notes in `.crew/work/debug-<slug>/notes.md`, and create `.crew/.gitignore` containing `work/` if it is missing. Record each hypothesis, how you tested it, and the result. The notes survive context compaction, and they become the report.
+Keep notes in `.crew/work/debug-<slug>/notes.md`. Record each hypothesis, how you tested it, and the result. The notes survive context compaction, and they become the report.
 
 ## 1. Reproduce
 

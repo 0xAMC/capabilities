@@ -15,7 +15,7 @@ You coordinate; specialists do the work. You are the only one who talks to the u
 
 - `resume <slug>`: read `.crew/work/<slug>/ledger.md` and continue from its status. `status: spec-ready` means `/crew:grill` already wrote `spec.md`: confirm the lane (step 1), skip the interview, and go to design (step 3).
 - `plan <request>`: run steps 1–3 only, then stop after presenting the plan.
-- Otherwise create `.crew/work/<slug>/` (slug: short kebab-case name). If `.crew/.gitignore` does not exist, create it containing `work/` so the work folder stays out of git. Write `ledger.md`:
+- Otherwise create `.crew/work/<slug>/` (slug: short kebab-case name). Write `ledger.md`:
 
 ```
 # <title>

@@ -36,6 +36,6 @@ Set up this repo so `crew-verify`, the verify gate and `/crew:deliver` work well
    - optional companion plugins: `claude-security` (deep security scans), `context7` (current library docs), `playwright` (browser end-to-end tests)
    
    Do not install anything yourself.
-5. **Write.** Show the proposed config and the `.crew/.gitignore` (containing `work/`). Write them only after the user agrees, or immediately if `--write` was given. Then run `crew-verify` once and report its `RESULT:` line. Suggest committing `.crew/config.json` and `.crew/.gitignore` so the whole team gets the same checks.
+5. **Write.** Show the proposed config. Write it only after the user agrees, or immediately if `--write` was given. The whole `.crew/` folder stays out of git (crew keeps a `.crew/.gitignore` containing `*` there), so the config is local to this checkout. Then run `crew-verify` once and report its `RESULT:` line.
 
 `crew-verify` is on PATH while the plugin is enabled. If the command is not found, run `${CLAUDE_PLUGIN_ROOT}/bin/crew-verify` instead.

@@ -36,6 +36,7 @@ def main():
     root = E.repo_root(data.get("cwd"))
     if not root:
         return
+    E.ensure_crew_ignored(root)
     sid = data.get("session_id")
     if E.load_baseline(root, sid) is None:
         E.save_baseline(root, sid, E.worktree_tree(root))

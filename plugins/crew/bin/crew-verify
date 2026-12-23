@@ -104,6 +104,7 @@ def main():
     if not root:
         print("crew-verify: not inside a git repository")
         return 2
+    E.ensure_crew_ignored(root)
     config = E.load_config(root)
     det = E.detect(root, config)
 

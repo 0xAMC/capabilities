@@ -43,7 +43,7 @@ Stop when every branch is either decided or explicitly deferred.
 
 ## 4. Write the spec
 
-Create `.crew/work/<slug>/` (and `.crew/.gitignore` containing `work/` if it is missing), then write:
+Create `.crew/work/<slug>/`, then write:
 
 `spec.md`:
 ```
