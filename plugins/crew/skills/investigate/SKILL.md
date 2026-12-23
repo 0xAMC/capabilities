@@ -34,7 +34,7 @@ Ask the user one question only if the ambiguity would change the answer.
 
 ## 3. Write the report
 
-Write `.crew/work/investigate-<slug>/report.md`, and create `.crew/.gitignore` containing `work/` if it is missing:
+Write `.crew/work/investigate-<slug>/report.md`:
 
 ```
 # <question>

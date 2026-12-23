@@ -54,6 +54,45 @@ class Repo(unittest.TestCase):
 
 
 
+
+class CrewIgnoredTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="crew-ignore-"))
+        git(self.dir, "init", "-q")
+        (self.dir / "app.py").write_text("x = 1\n")
+        git(self.dir, "add", "-A")
+        git(self.dir, "commit", "-qm", "init")
+
+    def tearDown(self):
+        shutil.rmtree(str(self.dir), ignore_errors=True)
+
+    def status(self):
+        out = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=str(self.dir), stdout=subprocess.PIPE)
+        return out.stdout.decode()
+
+    def test_first_write_into_crew_makes_the_folder_ignored(self):
+        spec = self.dir / ".crew" / "work" / "x" / "spec.md"
+        hook("guard", {"session_id": "s1", "cwd": str(self.dir), "hook_event_name": "PreToolUse",
+                       "tool_name": "Write", "tool_input": {"file_path": str(spec)}})
+        self.assertEqual((self.dir / ".crew" / ".gitignore").read_text(), "*\n")
+        spec.parent.mkdir(parents=True)
+        spec.write_text("spec")
+        (self.dir / ".crew" / "config.json").write_text("{}")
+        self.assertEqual(self.status(), "")
+        self.assertFalse((self.dir / ".gitignore").exists())
+
+    def test_old_work_only_ignore_is_upgraded(self):
+        (self.dir / ".crew").mkdir()
+        (self.dir / ".crew" / ".gitignore").write_text("work/\n")
+        (self.dir / ".crew" / "config.json").write_text("{}")
+        hook("session_start", {"session_id": "s1", "cwd": str(self.dir), "hook_event_name": "SessionStart"})
+        self.assertEqual(self.status(), "")
+
+    def test_repos_without_crew_get_no_folder(self):
+        hook("session_start", {"session_id": "s1", "cwd": str(self.dir), "hook_event_name": "SessionStart"})
+        subprocess.run([str(PLUGIN / "bin" / "crew-verify"), "--list"], cwd=str(self.dir), stdout=subprocess.PIPE)
+        self.assertFalse((self.dir / ".crew").exists())
+
 class ProcessRefsTest(Repo):
     def test_clean_change_passes(self):
         (self.dir / "app.py").write_text("x = 1\n# retry once: the API drops the first request after idle\ny = 2\n")

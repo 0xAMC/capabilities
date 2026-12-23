@@ -186,6 +186,8 @@ def main():
                 return
         froot, frel = file_repo(path)
         if froot:
+            if frel.startswith(".crew/"):
+                E.ensure_crew_ignored(froot, create=True)
             note(data, froot, frel)
         return
 
