@@ -4,7 +4,7 @@ Work through each heading. Ask the question, look for evidence in the diff, and 
 
 ## Design fit
 - Does the change solve the problem in the spec, at the right layer, in the codebase's existing style?
-- Is there a simpler design that meets the same criteria? Is anything over-built for needs that do not exist yet?
+- Is there a simpler design that meets the same criteria? Is anything over-built for needs that do not exist yet: an abstraction with one user, options nobody asked for, error handling for states that cannot occur, far more code than the problem needs?
 - Are module boundaries respected? Watch for new dependencies pointing the wrong way, leaked internals, and god objects.
 - Will the next engineer understand why it is built this way? Is a non-obvious decision recorded in a comment or ADR?
 

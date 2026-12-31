@@ -33,6 +33,8 @@ Append a line to the ledger's log for each decision you make on the user's behal
 
 Read the code the change touches: entry points, the modules it extends, their tests, and how the codebase already solves similar problems. Follow existing patterns unless the spec requires otherwise, and say why when you diverge. Identify how it fails before deciding how it works: bad input, concurrency, partial failure, retries, upgrade or rollback with old and new code side by side. Load what applies from `${CLAUDE_PLUGIN_ROOT}/references/`: `distributed-systems.md`, `migration-safety.md`, `api-compatibility.md`, `lang/<lang>.md`.
 
+State your assumptions and log each as a ruling. If the request reads more than one way, put the readings to the user rather than picking one silently. If a simpler approach meets the criteria, propose it, even when it is not what was asked. Design for the spec as written: no extension points, options or generality for needs that do not exist yet.
+
 When there is a real choice, compare at most three options in a few lines each and pick one. Record a decision that will outlive this change as an ADR in the repo's ADR folder (`docs/adr/` if none exists). ADRs are public: no criterion or task ids, no work-folder paths.
 
 ## 2. Write design.md and plan.md

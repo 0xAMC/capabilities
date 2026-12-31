@@ -36,6 +36,7 @@ Skip categories that clearly do not apply.
 - Ask about the decisions that matter most first, and follow each branch down before moving on.
 - Ask up to four independent questions at once with AskUserQuestion. Give each a **recommended answer and why**, so the user can accept quickly.
 - Challenge vague answers by turning them into testable ones. "It should be fast" becomes "p95 under what latency, at what load?" "Handle errors" becomes "which errors, and what does the caller see?"
+- When the request reads more than one way, show the readings and ask which is meant. Never pick one silently.
 - Point out contradictions, hidden costs, and cheaper alternatives. Say so plainly when a choice has a consequence the user may not have seen.
 - The user can say "enough", "your call" or "skip" at any time. Then decide, using your recommended default, and record it as an assumption.
 
