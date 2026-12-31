@@ -35,7 +35,7 @@ Keep notes in `.crew/work/debug-<slug>/notes.md`. Record each hypothesis, how yo
 ## 4. Fix, test first
 
 1. Write a test that reproduces the bug and fails for the right reason.
-2. Fix the **cause**. No catch-all error handling, retries, sleeps or loosened assertions to hide the symptom.
+2. Fix the **cause** with the smallest change that does it, without refactoring on the way. No catch-all error handling, retries, sleeps or loosened assertions to hide the symptom.
 3. Make the test pass, then remove temporary logging. Name the test for the behaviour, and add a comment only if the fix is not obvious from the code.
 4. Run `crew-verify --fix` and record the `RESULT:` line.
 

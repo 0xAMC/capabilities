@@ -506,7 +506,7 @@ Known limits in v0.1:
 
 ## Acknowledgements
 
-Ideas drawn from [obra/superpowers](https://github.com/obra/superpowers) (systematic debugging, verification before completion), [mattpocock/skills](https://github.com/mattpocock/skills) (grilling), and [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (spec-driven development, doubt-driven review). The text in this plugin is original.
+Ideas drawn from [obra/superpowers](https://github.com/obra/superpowers) (systematic debugging, verification before completion), [mattpocock/skills](https://github.com/mattpocock/skills) (grilling), [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (spec-driven development, doubt-driven review), and the Karpathy guidelines, from [Andrej Karpathy's notes on LLM coding pitfalls](https://x.com/karpathy/status/2015883857489522876) (surface assumptions, simplicity first, surgical changes). The text in this plugin is original.
 
 ## License
 
